@@ -1,67 +1,24 @@
-// Builds docs/anatomy/db-anatomy.html: an illustrated, byte-exact tour of the toy database.
-// Every number below mirrors a constant in main.c; run `node docs/anatomy/build.mjs`.
+// Builds docs/anatomy/db-anatomy.html: an illustrated, byte-exact tour of the toy database, file by file.
+// Every number comes from parts.mjs, which mirrors src/sqliteInt.h; run `node docs/anatomy/build.mjs`.
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as k from "../../anatomy/kit/iso-kit.mjs";
 import { kitScript } from "../../anatomy/scripts/inline-kit.mjs";
+import {
+  ID_SIZE, USERNAME_SIZE, EMAIL_SIZE, ID_OFFSET, USERNAME_OFFSET, EMAIL_OFFSET, ROW_SIZE, STRUCT_ROW,
+  PAGE_SIZE, MAX_PAGES as TABLE_MAX_PAGES, ROWS_PER_PAGE, TABLE_MAX_ROWS, PAGE_USED, PAGE_WASTE, FIELDS, SIZEOF,
+  nf, S, L, D, feetAndPlate, ruler, fileSizeOf,
+} from "./parts.mjs";
+import { pipelineFigure } from "./pipeline.mjs";
+import { cursorFigure } from "./cursor.mjs";
+import { callGraph, fileCards, structStrips, persistence, checkAgainstSource } from "./files.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const SRC = join(HERE, "../../src");
+checkAgainstSource(SRC);
 
-// ---- truth: same arithmetic as main.c --------------------------------------
-const ID_SIZE = 4;
-const USERNAME_SIZE = 32 + 1;
-const EMAIL_SIZE = 255 + 1;
-const ID_OFFSET = 0;
-const USERNAME_OFFSET = ID_OFFSET + ID_SIZE;
-const EMAIL_OFFSET = USERNAME_OFFSET + USERNAME_SIZE;
-const ROW_SIZE = ID_SIZE + USERNAME_SIZE + EMAIL_SIZE;
-const STRUCT_ROW = Math.ceil(ROW_SIZE / 4) * 4;
-const PAGE_SIZE = 4096;
-const TABLE_MAX_PAGES = 100;
-const ROWS_PER_PAGE = Math.floor(PAGE_SIZE / ROW_SIZE);
-const TABLE_MAX_ROWS = ROWS_PER_PAGE * TABLE_MAX_PAGES;
-const PAGE_USED = ROWS_PER_PAGE * ROW_SIZE;
-const PAGE_WASTE = PAGE_SIZE - PAGE_USED;
-const FIELDS = [
-  { name: "id", type: "uint32_t", from: ID_OFFSET, size: ID_SIZE },
-  { name: "username", type: "char[33]", from: USERNAME_OFFSET, size: USERNAME_SIZE },
-  { name: "email", type: "char[256]", from: EMAIL_OFFSET, size: EMAIL_SIZE },
-];
-const nf = (n) => n.toLocaleString("fr-FR").replace(/ /g, " ");
-
-const S = (P) => (paths, style) => k.solidSvg(paths, style);
-const L = (d, style) => k.lineSvg(d, style);
-const D = (points, style) => k.dotsSvg(points, style);
-
-function feetAndPlate(P, plate, plateH, footH, inset = 18) {
-  const s = S(P);
-  const byDepth = (points) => [...points].sort((a, b) => k.depthOf([a[0], a[1], 0], P) - k.depthOf([b[0], b[1], 0], P));
-  const out = [`<path class="iso-halo" d="${k.haloOf(plate, -plateH - footH, plateH, P)}"/>`];
-  for (const [x, y] of byDepth(k.corners(plate, inset))) {
-    out.push(s(k.cylinder(x, y, 6, -plateH - footH, 1.4, P, 28), { tone: "lo" }));
-    out.push(s(k.cylinder(x, y, 4.6, -plateH - footH + 1.4, footH - 1.4, P, 28), { tone: "mid" }));
-  }
-  out.push(s(k.slabOf(plate, -plateH, plateH, P, 8, 1.4), { tone: "mid" }));
-  out.push(L(k.planOutline(k.insetPlan(plate, 4.5), 0, P), { tone: "faint" }));
-  const screws = k.corners(plate, 9);
-  out.push(L(screws.map(([x, y]) => k.ring(x, y, 2, 0, P, 16)).join(""), { tone: "lo" }));
-  out.push(D(screws.map(([x, y]) => k.iso([x, y, 0], P)), { size: 0.5 }));
-  return out.join("");
-}
-
-function ruler(P, strip, from, to, step, every, labels) {
-  const s = S(P);
-  const out = [s(k.slabOf(strip, 0, 0.6, P, 3), { tone: "lo", crease: "none" })];
-  const ticks = k.topTicks(from, to, step, every, strip.y + 0.6, 0.6, [1.8, 3.4], P);
-  out.push(L(ticks.minor, { tone: "lo" }), L(ticks.major, { tone: "mid" }));
-  out.push(L(k.lineOnTop([from, strip.y + 0.6], [from, strip.y + 4.4], 0.6, P), { tone: "hi" }));
-  for (const [at, text] of labels) out.push(k.faceTextSvg(k.topMatrix([at, strip.y + strip.d - 1], 0.6, P, "x"), text, { size: 2.1, tone: "lo", anchor: "middle" }));
-  out.push(D([k.iso([strip.x + 1.6, strip.y + strip.d / 2, 0.6], P), k.iso([strip.x + strip.w - 1.6, strip.y + strip.d / 2, 0.6], P)], { size: 0.45 }));
-  return out.join("");
-}
-
-// ---- Fig 1: a row on a gauge bed, read by a gantry probe --------------------
+// ---- Fig 2: a row on a gauge bed, read by a gantry probe --------------------
 function rowFigure() {
   const W = 640, H = 300;
   const PLATE = { x: -18, y: -36, w: STRUCT_ROW + 36, d: 84, r: 6 };
@@ -126,7 +83,7 @@ function rowFigure() {
   const move = (name, inner) => `<g data-part="${name}" transform="${k.translateAlong(P, [0.5, 0, 0])}">${inner}</g>`;
   const svg = k.figureSvg({
     width: W, height: H,
-    label: "Une ligne de 293 octets posée sur un banc : trois blocs, id (4 octets), username (33) et email (256), suivis des 3 octets de padding du struct en mémoire. Un portique glisse le long du banc et sa pointe indique l'octet lu.",
+    label: "Une ligne de 293 octets posée sur un banc : trois blocs, id (4 octets), username (33) et email (256), suivis des 3 octets de padding de struct Row en mémoire. Un portique glisse le long du banc et sa pointe indique l'octet lu.",
     body: [base.join(""), move("back", back), bed.join(""), blocks.join(""), move("probe", probe), rail(RAILS[1]), move("front", front), move("bar", bar), scale, move("pointer", pointer)],
   });
 
@@ -185,7 +142,7 @@ function rowFigure() {
 })();
 `;
   const body = k.plateHtml({
-    fig: "Fig 1",
+    fig: "Fig 2",
     title: "Une ligne · 293 octets",
     hint: "Survolez le banc · ← → octet par octet",
     readout: label0(),
@@ -194,14 +151,14 @@ function rowFigure() {
       { mark: "raised", label: `Trois champs à 1 unité = 1 octet : id ${ID_SIZE}, username ${USERNAME_SIZE}, email ${EMAIL_SIZE}` },
       { mark: "line", label: "Contour pointillé : 3 octets de padding, présents dans struct Row (296) mais pas dans la page" },
     ],
-    caption: `serialize_row copie les trois champs bout à bout : id à l'offset ${ID_OFFSET}, username à ${USERNAME_OFFSET}, email à ${EMAIL_OFFSET}, total ROW_SIZE = ${ROW_SIZE}. La règle avance par 4 octets, un grand trait tous les 32.`,
+    caption: `sqlite3VdbeSerialPut (vdbeaux.c) copie les trois champs bout à bout : id à l'offset ${ID_OFFSET}, username à ${USERNAME_OFFSET}, email à ${EMAIL_OFFSET}, total ROW_SIZE = ${ROW_SIZE}. La règle avance par 4 octets, un grand trait tous les 32.`,
     body: `<div class="iso-stage" tabindex="0" role="slider" aria-label="Octet lu dans la ligne" aria-valuemin="0" aria-valuemax="${STRUCT_ROW - 1}">${svg}</div>`,
   });
   return { html: `<div id="fig-row">${body}</div>`, live };
 }
 function label0() { return "octet 0 · id[0] · offset 0"; }
 
-// ---- Fig 2: one 4 KB page as a drawer of 13 row cards -----------------------
+// ---- Fig 3: one 4 KB page as a drawer of 13 row cards -----------------------
 function pageFigure() {
   const W = 640, H = 300;
   const U = 8; // 1 unit = 8 bytes
@@ -308,12 +265,12 @@ function pageFigure() {
 })();
 `;
   const body = k.plateHtml({
-    fig: "Fig 2",
+    fig: "Fig 3",
     title: "Une page · 4096 octets",
     hint: "Survolez le tiroir · ← → ligne par ligne",
     readout: `row 0 · byte_offset 0 · octets 0–${ROW_SIZE - 1}`,
     keys: [
-      { mark: "lit", label: "La ligne row_offset, soulevée de sa place" },
+      { mark: "lit", label: "La ligne iRow % 13, soulevée de sa place" },
       { mark: "raised", label: `${ROWS_PER_PAGE} lignes de ${ROW_SIZE} octets, 1 unité = 8 octets` },
       { mark: "flat", label: `Zone hachurée : ${PAGE_WASTE} octets jamais utilisés` },
     ],
@@ -323,7 +280,7 @@ function pageFigure() {
   return { html: `<div id="fig-page">${body}</div>`, live };
 }
 
-// ---- Fig 3: the table as a cabinet of 100 page drawers ----------------------
+// ---- Fig 4: the pager cache as a cabinet of 100 page drawers ----------------------
 function tableFigure() {
   const W = 640, H = 420;
   const CW = 20, CH = 11, COLS = 10, ROWS = 10, BASE_Z = 6;
@@ -370,12 +327,12 @@ function tableFigure() {
   out.push(L(k.knurl(COUNTER.x + COUNTER.w - 4, COUNTER.y + COUNTER.d / 2, 3.2, TOPZ + COUNTER_H, TOPZ + COUNTER_H + 3, 24, P), { tone: "lo" }));
   out.push(D([[COUNTER.x + 3, fy, TOPZ + 2.5], [COUNTER.x + 3, fy, TOPZ + COUNTER_H - 2.5]].map(at), { size: 0.45 }));
   out.push(k.faceTextSvg(k.sideMatrix([COUNTER.x + 3, fy], TOPZ + COUNTER_H + 0.01, P, "left"), "", { size: 1 }));
-  out.push(k.faceTextSvg(k.sideMatrix([BODY.x + 5, 0], 4.6, P, "left"), "TABLE · VOID *PAGES[100]", { size: 2.4, tone: "lo" }));
+  out.push(k.faceTextSvg(k.sideMatrix([BODY.x + 5, 0], 4.6, P, "left"), "PAGER · VOID *APPAGE[100]", { size: 2.4, tone: "lo" }));
   out.push(`<g data-part="open" transform="${k.translateAlong(P, [0, PULL, 0])}">${drawer(0, true)}</g>`);
 
   const svg = k.figureSvg({
     width: W, height: H,
-    label: "La table dessinée comme un meuble de 100 tiroirs, un par pointeur de pages[100]. Un compteur num_rows sur le dessus. Les tiroirs n'existent qu'une fois alloués par malloc ; le tiroir de la page qui reçoit la prochaine insertion est tiré.",
+    label: "Le cache du pager dessiné comme un meuble de 100 tiroirs, un par pointeur de apPage[100]. Un compteur nRow sur le dessus. Un tiroir n'existe qu'une fois la page chargée par sqlite3PagerGet ; le tiroir de la page qui reçoit la prochaine insertion est tiré.",
     body: out,
   });
   const live = `
@@ -404,8 +361,8 @@ function tableFigure() {
     }
     String(n).padStart(4, "0").split("").forEach((c, d) => digits[d].textContent = c);
     const text = n >= MAX
-      ? "num_rows " + fmt(n) + " · 100 pages · table pleine"
-      : "num_rows " + fmt(n) + " · " + pages + " page" + (pages > 1 ? "s" : "") + " · " + fmt(pages * PAGE) + " o";
+      ? "nRow " + fmt(n) + " · 100 pages · table pleine"
+      : "nRow " + fmt(n) + " · " + pages + " page" + (pages > 1 ? "s" : "") + " · " + fmt(pages * PAGE) + " o";
     readout.textContent = text; stage.setAttribute("aria-valuetext", text);
   };
   const tick = (now) => {
@@ -436,47 +393,48 @@ function tableFigure() {
 })();
 `;
   const body = k.plateHtml({
-    fig: "Fig 3",
-    title: "La table · 100 pages",
+    fig: "Fig 4",
+    title: "Le cache · apPage[100]",
     hint: "Survolez · ← → une page",
-    readout: "num_rows",
+    readout: "nRow",
     keys: [
       { mark: "lit", label: "Le tiroir tiré : la page où ira la prochaine ligne" },
-      { mark: "raised", label: "Tiroirs présents : pages déjà allouées (malloc 4096)" },
-      { mark: "flat", label: "Cases vides : pointeurs encore à NULL" },
+      { mark: "raised", label: "Tiroirs présents : pages en cache (calloc 4096 dans sqlite3PagerGet)" },
+      { mark: "flat", label: "Cases vides : apPage[i] encore à NULL" },
     ],
-    caption: `Table = num_rows + void *pages[${TABLE_MAX_PAGES}], soit 808 octets. Une page n'est allouée que quand row_slots y écrit pour la première fois. Pleine, la table tient ${nf(TABLE_MAX_ROWS)} lignes dans ${nf(TABLE_MAX_PAGES * PAGE_SIZE)} octets de pages ; la ${nf(TABLE_MAX_ROWS + 1)}ᵉ renvoie EXECUTE_TABLE_FULL.`,
-    body: `<div class="iso-stage" tabindex="0" role="slider" aria-label="Nombre de lignes dans la table" aria-valuemin="0" aria-valuemax="${TABLE_MAX_ROWS}">${svg}</div>`,
+    caption: `Pager = fd + szFile + void *apPage[${TABLE_MAX_PAGES}], soit ${SIZEOF.Pager} octets ; le compteur nRow est dans struct sqlite3. Une page n'entre dans le cache que quand rowSlot la demande à sqlite3PagerGet. Pleine, la table tient ${nf(TABLE_MAX_ROWS)} lignes dans ${nf(TABLE_MAX_PAGES * PAGE_SIZE)} octets de pages ; la ${nf(TABLE_MAX_ROWS + 1)}ᵉ renvoie EXECUTE_TABLE_FULL.`,
+    body: `<div class="iso-stage" tabindex="0" role="slider" aria-label="Nombre de lignes, nRow" aria-valuemin="0" aria-valuemax="${TABLE_MAX_ROWS}">${svg}</div>`,
   });
   return { html: `<div id="fig-table">${body}</div>`, live };
 }
 
 // ---- hex dump of `insert 1 cstack foo@bar.com` --------------------------------
+// shell.c declares `Vdbe statement = {0}`, so every byte after a string's '\0' is 0.
 function hexDump() {
   const bytes = [];
   const id = 1, user = "cstack", email = "foo@bar.com";
   for (let i = 0; i < 4; i++) bytes.push({ f: "id", v: (id >> (8 * i)) & 255 });
-  for (let i = 0; i < USERNAME_SIZE; i++) bytes.push({ f: "username", v: i < user.length ? user.charCodeAt(i) : i === user.length ? 0 : null });
-  for (let i = 0; i < EMAIL_SIZE; i++) bytes.push({ f: "email", v: i < email.length ? email.charCodeAt(i) : i === email.length ? 0 : null });
+  for (let i = 0; i < USERNAME_SIZE; i++) bytes.push({ f: "username", v: i < user.length ? user.charCodeAt(i) : 0, tail: i > user.length });
+  for (let i = 0; i < EMAIL_SIZE; i++) bytes.push({ f: "email", v: i < email.length ? email.charCodeAt(i) : 0, tail: i > email.length });
   const cells = bytes.map((b, o) => {
-    const hex = b.v === null ? "··" : b.v.toString(16).padStart(2, "0");
-    const ch = b.v === null ? "indéterminé" : b.v === 0 ? "\\0" : b.v >= 32 && b.v < 127 ? `'${String.fromCharCode(b.v)}'` : `0x${hex}`;
-    const kind = b.v === null ? " data-undef" : b.v === 0 && b.f !== "id" ? " data-nul" : "";
+    const hex = b.v.toString(16).padStart(2, "0");
+    const ch = b.tail ? "0, remplissage ({0})" : b.v === 0 && b.f !== "id" ? "\\0 terminal" : b.v >= 32 && b.v < 127 ? `'${String.fromCharCode(b.v)}'` : `0x${hex}`;
+    const kind = b.tail ? " data-undef" : b.v === 0 && b.f !== "id" ? " data-nul" : "";
     return `<span class="hx" data-f="${b.f}"${kind} data-o="${o}" title="octet ${o} · ${b.f} · ${ch}">${hex}</span>`;
   });
   return `<div class="hexdump" role="img" aria-label="Les 293 octets de la ligne insert 1 cstack foo@bar.com">${cells.join("")}</div><p class="hexinfo" aria-live="polite">Survolez un octet.</p>`;
 }
 
 // ---- page ------------------------------------------------------------------
-const row = rowFigure(), page = pageFigure(), table = tableFigure();
+const pipe = pipelineFigure(), row = rowFigure(), page = pageFigure(), table = tableFigure(), cur = cursorFigure(), graph = callGraph(), disk = persistence();
 const DOC_CSS = `
 .doc h1{font-size:30px;line-height:1.15;letter-spacing:-.02em;color:var(--anatomy-strong);margin:0 0 10px;font-weight:600}
-.doc h2{font-size:19px;color:var(--anatomy-strong);margin:64px 0 10px;font-weight:600;letter-spacing:-.01em}
+.doc h2{font-size:19px;color:var(--anatomy-strong);margin:72px 0 10px;font-weight:600;letter-spacing:-.01em}
 .doc h3{font-size:14px;color:var(--anatomy-strong);margin:28px 0 6px;font-weight:600}
 .doc p,.doc li{max-width:68ch}
 .doc code{font-family:var(--anatomy-mono);font-size:12.5px;color:var(--anatomy-strong)}
 .doc pre{font-family:var(--anatomy-mono);font-size:12.5px;line-height:1.6;background:var(--anatomy-card);box-shadow:0 0 0 1px var(--anatomy-faint);padding:14px 16px;overflow-x:auto;color:var(--anatomy-strong)}
-.doc pre .c{color:var(--anatomy-muted)}
+.doc pre .c,.doc pre i{color:var(--anatomy-muted);font-style:normal}
 .eyebrow{font-family:var(--anatomy-mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--anatomy-muted);margin-bottom:14px}
 .lede{font-size:15.5px;color:var(--anatomy-text)}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--anatomy-faint);box-shadow:0 0 0 1px var(--anatomy-faint);margin:28px 0 8px}
@@ -485,14 +443,17 @@ const DOC_CSS = `
 .stat span{font-size:12px;color:var(--anatomy-muted)}
 .tbl{width:100%;border-collapse:collapse;font-size:13px;margin:12px 0}
 .tbl th{text-align:left;font-weight:500;color:var(--anatomy-muted);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;padding:6px 10px;border-bottom:1px solid var(--anatomy-mid)}
-.tbl td{padding:7px 10px;border-bottom:1px solid var(--anatomy-faint);font-variant-numeric:tabular-nums}
+.tbl td{padding:7px 10px;border-bottom:1px solid var(--anatomy-faint);font-variant-numeric:tabular-nums;vertical-align:top}
 .tbl td.n{text-align:right;font-family:var(--anatomy-mono)}
 .tbl-wrap{overflow-x:auto}
 .bar{display:flex;height:34px;margin:14px 0 4px;box-shadow:0 0 0 1px var(--anatomy-mid)}
 .bar>div{display:flex;align-items:center;justify-content:center;font:11px var(--anatomy-mono);color:var(--anatomy-strong);border-right:1px solid var(--anatomy-mid);min-width:0;overflow:hidden;white-space:nowrap}
 .bar>div:last-child{border-right:0}
+.bar.tall{height:46px;margin:6px 0 0}
+.bar.tall>div{flex-direction:column;gap:2px;padding:0 4px}
+.bar.tall small{font-size:9.5px;color:var(--anatomy-muted)}
 .bar-legend{display:flex;justify-content:space-between;font:11px var(--anatomy-mono);color:var(--anatomy-muted)}
-[data-f="id"]{--tint:var(--anatomy-red)}[data-f="username"]{--tint:var(--anatomy-green)}[data-f="email"]{--tint:var(--anatomy-blue)}[data-f="pad"]{--tint:var(--anatomy-mid)}[data-f="waste"]{--tint:var(--anatomy-mid)}
+[data-f="id"]{--tint:var(--anatomy-red)}[data-f="username"]{--tint:var(--anatomy-green)}[data-f="email"]{--tint:var(--anatomy-blue)}[data-f="blue"]{--tint:var(--anatomy-blue)}[data-f="pad"]{--tint:var(--anatomy-mid)}[data-f="waste"]{--tint:var(--anatomy-mid)}
 .bar>div[data-f]{background:color-mix(in srgb,var(--tint) 22%,var(--anatomy-card))}
 .bar>div[data-f="pad"],.bar>div[data-f="waste"]{background:repeating-linear-gradient(135deg,transparent 0 4px,color-mix(in srgb,var(--anatomy-mid) 40%,transparent) 4px 5px)}
 .hexdump{display:grid;grid-template-columns:repeat(32,1fr);gap:2px;margin:16px 0 6px;font:10.5px/1 var(--anatomy-mono)}
@@ -501,7 +462,7 @@ const DOC_CSS = `
 .hx[data-nul]{box-shadow:inset 0 0 0 1px var(--tint)}
 .hx:hover,.hx.on{outline:1.5px solid var(--anatomy-lit);outline-offset:0;position:relative;z-index:1}
 .hexinfo{font:12px var(--anatomy-mono);color:var(--anatomy-text);min-height:1.6em}
-.swatches{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;color:var(--anatomy-muted)}
+.swatches{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;color:var(--anatomy-muted);margin:8px 0}
 .swatches i{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:-1px;background:color-mix(in srgb,var(--tint) 40%,var(--anatomy-card))}
 .note{border-left:2px solid var(--anatomy-mid);padding:2px 0 2px 14px;color:var(--anatomy-text)}
 .theme{position:fixed;top:14px;right:16px;font:11px var(--anatomy-mono);letter-spacing:.08em;text-transform:uppercase;background:var(--anatomy-card);color:var(--anatomy-text);border:0;box-shadow:0 0 0 1px var(--anatomy-mid);padding:7px 10px;cursor:pointer;z-index:5}
@@ -509,26 +470,133 @@ const DOC_CSS = `
 .toc a{color:var(--anatomy-text);text-decoration:none;border-bottom:1px solid var(--anatomy-faint)}
 .toc a:hover{color:var(--anatomy-strong)}
 .iso-stage{outline:none}.iso-stage:focus-visible{box-shadow:0 0 0 1.5px var(--anatomy-mid)}
-@media (max-width:640px){.stats{grid-template-columns:repeat(2,1fr)}.hexdump{grid-template-columns:repeat(16,1fr)}.doc h1{font-size:25px}}
+.iso-face-text[data-tone="lit"]{fill:var(--anatomy-lit)}
+.iso-dots[data-tone="lit"] circle{fill:var(--anatomy-lit);opacity:1}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 10px;font-size:12px;color:var(--anatomy-text)}
+.ctl button{font:11.5px var(--anatomy-mono);background:var(--anatomy-card);color:var(--anatomy-text);border:0;box-shadow:0 0 0 1px var(--anatomy-faint);padding:6px 9px;cursor:pointer}
+.ctl button:hover{box-shadow:0 0 0 1px var(--anatomy-mid);color:var(--anatomy-strong)}
+.ctl button[aria-pressed="true"]{box-shadow:0 0 0 1.5px var(--anatomy-lit);color:var(--anatomy-strong)}
+.ctl button:disabled{opacity:.4;cursor:default}
+.ctl label{display:inline-flex;align-items:center;gap:6px;margin-left:6px}
+.ctl small{color:var(--anatomy-muted)}
+.ctl input[type=range]{width:200px;accent-color:var(--anatomy-hi)}
+.ctl output{font:12px var(--anatomy-mono);color:var(--anatomy-strong);min-width:4ch}
+.steps{list-style:none;counter-reset:s;padding:0;margin:12px 0 0;font-size:12.5px;display:grid;gap:1px;background:var(--anatomy-faint);box-shadow:0 0 0 1px var(--anatomy-faint)}
+.steps li{max-width:none;counter-increment:s;display:grid;grid-template-columns:2.2em 6.5em 13em 1fr;gap:8px;align-items:baseline;background:var(--anatomy-card);padding:6px 10px;cursor:pointer;color:var(--anatomy-muted)}
+.steps li::before{content:counter(s);font:11px var(--anatomy-mono);color:var(--anatomy-muted)}
+.steps li b{font:500 12px var(--anatomy-mono);color:var(--anatomy-text);overflow-wrap:anywhere}
+.steps li code{font-size:11.5px;color:var(--anatomy-muted)}
+.steps li[data-on]{background:color-mix(in srgb,var(--anatomy-lit) 7%,var(--anatomy-card));color:var(--anatomy-text)}
+.steps li[data-on] b,.steps li[data-on]::before{color:var(--anatomy-strong)}
+.cg-wrap{overflow-x:auto;margin:6px 0}
+.cg{display:block;min-width:640px;width:100%;height:auto;font-family:var(--anatomy-mono)}
+.cg-lane{fill:var(--anatomy-card);stroke:var(--anatomy-faint)}
+.cg-lane.cg-planned{stroke:var(--anatomy-mid);stroke-dasharray:3 3}
+.cg-file{font-size:11.5px;fill:var(--anatomy-muted);letter-spacing:.04em}
+.cg-edge{fill:none;stroke:var(--anatomy-lo);stroke-width:1;transition:opacity .2s}
+.cg-tip{fill:var(--anatomy-lo)}
+.cg-fn{cursor:pointer;outline:none}
+.cg-fn rect{fill:var(--anatomy-page);stroke:var(--anatomy-mid)}
+.cg-fn[data-static] rect{stroke-dasharray:2 2}
+.cg-fn text{font-size:10.5px;fill:var(--anatomy-text);text-anchor:middle}
+.cg-focus .cg-edge{opacity:.15}.cg-focus .cg-fn{opacity:.45}
+.cg-focus .cg-edge[data-on]{opacity:1;stroke:var(--anatomy-lit);stroke-width:1.4}
+.cg-focus .cg-fn[data-on],.cg-focus .cg-fn[data-near]{opacity:1}
+.cg-fn[data-on] rect{stroke:var(--anatomy-lit);stroke-width:1.6}
+.cg-fn[data-on] text{fill:var(--anatomy-strong)}
+.cg-info{background:var(--anatomy-card);box-shadow:0 0 0 1px var(--anatomy-faint);padding:12px 16px;font-size:13px;min-height:7.5em}
+.cg-info p{margin:0 0 6px}
+.cg-info dl{display:grid;grid-template-columns:8em 1fr;gap:3px 12px;margin:8px 0 0;font-size:12.5px}
+.cg-info dt{color:var(--anatomy-muted)}.cg-info dd{margin:0}
+.cg-sig code{font-size:12px}
+.sw-pub{box-shadow:inset 0 0 0 1px var(--anatomy-mid);background:transparent!important}
+.sw-static{background:transparent!important;outline:1px dashed var(--anatomy-mid);outline-offset:-1px}
+.sw-plan{background:transparent!important;outline:1px dashed var(--anatomy-mid);outline-offset:-1px;width:18px!important}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin:14px 0}
+.card{background:var(--anatomy-card);box-shadow:0 0 0 1px var(--anatomy-faint);padding:12px 14px;font-size:12.5px}
+.card.planned{box-shadow:none;outline:1px dashed var(--anatomy-mid);outline-offset:-1px}
+.card h3{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 6px}
+.card h3 span{font:11px var(--anatomy-mono);color:var(--anatomy-muted);font-weight:400}
+.card p{margin:6px 0}
+.card dl{display:grid;grid-template-columns:4.8em 1fr;gap:3px 8px;margin:8px 0 0}
+.card dt{color:var(--anatomy-muted)}.card dd{margin:0;overflow-wrap:anywhere}
+.card dd code{font-size:11.5px;margin-right:4px}
+.meter{display:block;height:3px;background:var(--anatomy-faint)}.meter i{display:block;height:100%;background:var(--anatomy-mid)}
+.strip{margin:18px 0}.strip.planned{opacity:.7}
+.strip-h{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:var(--anatomy-muted)}
+.strip.planned .bar{box-shadow:none;outline:1px dashed var(--anatomy-mid)}
+.cur-panels{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.cur-panels>.code{grid-column:1/-1}.cur-panels>div{display:contents}
+.cur-panels pre{margin:0;font-size:11.5px;line-height:1.55}
+.code span{display:block;padding:0 6px;margin:0 -6px;white-space:pre}
+.code span[data-on]{background:color-mix(in srgb,var(--anatomy-lit) 10%,transparent);color:var(--anatomy-strong);box-shadow:inset 2px 0 0 var(--anatomy-lit)}
+.code .code-h{color:var(--anatomy-muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;margin-top:6px}
+.struct em{font-style:normal;color:var(--anatomy-red)}
+.stdout{min-height:6em;color:var(--anatomy-text)!important}
+.stdout::before{content:"stdout";display:block;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--anatomy-muted)}
+.file{display:flex;height:44px;gap:1px;margin:10px 0 4px;background:var(--anatomy-faint);box-shadow:0 0 0 1px var(--anatomy-mid)}
+.pg{position:relative;min-width:1px;background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--anatomy-mid) 45%,transparent) 3px 4px),var(--anatomy-card)}
+.pg i{position:absolute;inset:0 auto 0 0;background:color-mix(in srgb,var(--anatomy-blue) 30%,var(--anatomy-card))}
+.pg.part i{background:color-mix(in srgb,var(--anatomy-green) 35%,var(--anatomy-card))}
+.pg.ghost{background:transparent;outline:1px dashed var(--anatomy-lo);outline-offset:-1px}
+.calc{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.calc h4{margin:0 0 4px;font-size:12px;color:var(--anatomy-muted);font-weight:500}
+.calc pre{margin:0;font-size:11.5px}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.vs pre{margin:0;font-size:11.5px}
+.vs h4{margin:0 0 4px;font-size:12px;color:var(--anatomy-muted);font-weight:500}
+.inc{display:block;width:100%;height:auto;max-width:640px;font-family:var(--anatomy-mono);margin:10px 0}
+.inc rect{fill:var(--anatomy-card);stroke:var(--anatomy-mid)}.inc .p{stroke-dasharray:3 3}
+.inc text{font-size:11px;fill:var(--anatomy-text);text-anchor:middle}
+.inc path{fill:none;stroke:var(--anatomy-lo)}
+@media (max-width:640px){.stats{grid-template-columns:repeat(2,1fr)}.hexdump{grid-template-columns:repeat(16,1fr)}.doc h1{font-size:25px}
+.steps li{grid-template-columns:1.8em 1fr}.steps li span{grid-column:2}.steps li code{grid-column:2}
+.cur-panels,.calc,.vs{grid-template-columns:1fr}}
 `;
 const pct = (n, of) => `${((n / of) * 100).toFixed(2).replace(".", ",")} %`;
 const bar = (segs, total) => `<div class="bar">${segs.map(([f, n, text]) => `<div data-f="${f}" style="flex:${n} 1 0" title="${text}">${n / total > 0.06 ? text : ""}</div>`).join("")}</div>`;
 
+// Who includes whom: every .c includes sqliteInt.h, which pulls in the other headers.
+const includeSvg = (() => {
+  const top = [["shell.c", 0], ["prepare.c", 1], ["vdbe.c", 2], ["vdbeaux.c", 3], ["btree.c", 4, true], ["pager.c", 5], ["main.c", 6]];
+  const hs = [["sqlite3.h", 1], ["pager.h", 2.5], ["btree.h", 4, true], ["vdbe.h", 5.5]];
+  const x = (i) => 46 + i * 91, out = [`<svg class="inc" viewBox="0 0 640 200" role="img" aria-label="Chaque fichier .c inclut sqliteInt.h, qui inclut sqlite3.h, pager.h, vdbe.h et, plus tard, btree.h.">`];
+  for (const [n, i, p] of top) out.push(`<path d="M${x(i)} 30C${x(i)} 60 320 52 320 82"${p ? ' stroke-dasharray="3 3"' : ""}/>`);
+  for (const [n, i, p] of hs) out.push(`<path d="M320 106C320 130 ${x(i)} 128 ${x(i)} 158"${p ? ' stroke-dasharray="3 3"' : ""}/>`);
+  for (const [n, i, p] of top) out.push(`<rect${p ? ' class="p"' : ""} x="${x(i) - 40}" y="8" width="80" height="22" rx="3"/><text x="${x(i)}" y="23">${n}</text>`);
+  out.push(`<rect x="262" y="82" width="116" height="24" rx="3"/><text x="320" y="98">sqliteInt.h</text>`);
+  for (const [n, i, p] of hs) out.push(`<rect${p ? ' class="p"' : ""} x="${x(i) - 40}" y="158" width="80" height="22" rx="3"/><text x="${x(i)}" y="173">${n}</text>`);
+  out.push("</svg>");
+  return out.join("");
+})();
+
 const body = `
 <article class="doc">
 <button class="theme" type="button" data-theme-toggle>Thème</button>
-<div class="eyebrow">toy-database · main.c · anatomie</div>
-<h1>Anatomie de la base, octet par octet</h1>
-<p class="lede">Toute la base tient dans un tableau de pages de 4 Ko en mémoire. Ce document suit une ligne depuis la commande <code>insert</code> jusqu'à sa place exacte dans une page, avec chaque taille, chaque offset et chaque octet perdu. Tous les nombres sont recalculés depuis les constantes de <code>main.c</code> et vérifiés avec <code>sizeof</code> / <code>offsetof</code> sur macOS arm64.</p>
+<div class="eyebrow">toy-database · src/ · anatomie</div>
+<h1>Anatomie de la base, fichier par fichier, octet par octet</h1>
+<p class="lede">Toute la base tient dans un seul fichier, découpé en pages de 4 Ko. Ce document suit une commande depuis le clavier jusqu'au disque, puis ouvre chaque pièce : chaque fichier de <code>src/</code>, chaque fonction, chaque struct, chaque octet. Tous les nombres viennent des constantes de <code>src/sqliteInt.h</code> ; les <code>sizeof</code> ont été mesurés sur macOS arm64, et la liste des fonctions est vérifiée contre <code>src/</code> à chaque build.</p>
 <div class="stats">
   <div class="stat"><b>${ROW_SIZE}</b><span>octets par ligne</span></div>
   <div class="stat"><b>${ROWS_PER_PAGE}</b><span>lignes par page</span></div>
   <div class="stat"><b>${nf(TABLE_MAX_ROWS)}</b><span>lignes max</span></div>
-  <div class="stat"><b>${nf(TABLE_MAX_PAGES * PAGE_SIZE + 808)}</b><span>octets, table pleine</span></div>
+  <div class="stat"><b>${nf(fileSizeOf(TABLE_MAX_ROWS))}</b><span>octets, fichier plein</span></div>
 </div>
-<nav class="toc"><a href="#ligne">1 · La ligne</a><a href="#octets">2 · Les 293 octets</a><a href="#page">3 · La page</a><a href="#table">4 · La table</a><a href="#structs">5 · Les structs</a><a href="#cycle">6 · Le trajet d'un insert</a><a href="#limites">7 · Limites</a></nav>
+<nav class="toc"><a href="#carte">1 · Le trajet</a><a href="#fichiers">2 · Les fichiers</a><a href="#ligne">3 · La ligne</a><a href="#octets">4 · Les 293 octets</a><a href="#page">5 · La page</a><a href="#cache">6 · Le cache</a><a href="#curseur">7 · Le curseur</a><a href="#disque">8 · Sur le disque</a><a href="#structs">9 · Les structs</a><a href="#limites">10 · Limites</a></nav>
 
-<h2 id="ligne">1 · La ligne : ${ROW_SIZE} octets</h2>
+<h2 id="carte">1 · Le trajet d'une commande</h2>
+<p>Le programme est une chaîne de postes. Chaque fichier fait une seule chose et passe la main au suivant. Choisissez une commande, et la navette suit les appels de fonctions dans l'ordre du code.</p>
+${pipe.html}
+
+<h2 id="fichiers">2 · Les fichiers et leurs fonctions</h2>
+<p>Chaque bande est un fichier, chaque pastille une fonction, chaque flèche un appel. Les pastilles en pointillé sont <code>static</code> : on ne peut pas les appeler depuis un autre fichier. Avec le curseur, le VDBE ne touche plus au pager : il passe par <code>btree.c</code>, et <code>rowSlot</code> y déménage.</p>
+${graph.html}
+<h3>Une fiche par fichier</h3>
+${fileCards(SRC)}
+<h3>Qui inclut quoi</h3>
+<p>Comme dans SQLite, chaque <code>.c</code> n'inclut qu'un header, <code>sqliteInt.h</code>, qui inclut le reste dans le bon ordre.</p>
+${includeSvg}
+
+<h2 id="ligne">3 · La ligne : ${ROW_SIZE} octets</h2>
 <p>Le schéma est fixe : un entier et deux chaînes. Chaque chaîne réserve un octet de plus que sa longueur maximale pour le <code>\\0</code> final, d'où <code>username[33]</code> et <code>email[256]</code>.</p>
 ${row.html}
 <div class="tbl-wrap"><table class="tbl">
@@ -540,65 +608,79 @@ ${FIELDS.map((f) => `<tr><td><code>${f.name}</code></td><td><code>${f.type}</cod
 </tbody></table></div>
 ${bar([["id", ID_SIZE, "id 4"], ["username", USERNAME_SIZE, "username 33"], ["email", EMAIL_SIZE, "email 256"], ["pad", STRUCT_ROW - ROW_SIZE, "pad 3"]], STRUCT_ROW)}
 <div class="bar-legend"><span>0</span><span>${USERNAME_OFFSET}</span><span>${EMAIL_OFFSET}</span><span>${ROW_SIZE} · ${STRUCT_ROW}</span></div>
-<p class="note">Pourquoi 296 et pas 293 ? <code>uint32_t</code> s'aligne sur 4 octets, donc le compilateur arrondit <code>sizeof(Row)</code> au multiple de 4 suivant. <code>serialize_row</code> copie champ par champ avec <code>memcpy</code> et ne copie donc jamais ces 3 octets : la forme sérialisée est plus compacte que le struct.</p>
+<p class="note">Pourquoi 296 et pas 293 ? <code>u32</code> s'aligne sur 4 octets, donc le compilateur arrondit <code>sizeof(Row)</code> au multiple de 4 suivant. <code>sqlite3VdbeSerialPut</code> copie champ par champ avec <code>memcpy</code> et ne copie donc jamais ces 3 octets : la forme sérialisée est plus compacte que le struct.</p>
 
-<h2 id="octets">2 · Les 293 octets d'une vraie ligne</h2>
-<p>Voici exactement ce que <code>insert 1 cstack foo@bar.com</code> écrit dans la page. L'id est en little-endian (<code>01 00 00 00</code>). Après chaque <code>\\0</code>, les octets restants sont copiés tels quels depuis le <code>Statement</code> sur la pile : leur valeur n'est pas définie.</p>
-<div class="swatches"><span data-f="id"><i></i>id</span><span data-f="username"><i></i>username</span><span data-f="email"><i></i>email</span><span><i style="--tint:var(--anatomy-mid);background:transparent;box-shadow:inset 0 0 0 1px var(--anatomy-mid)"></i>\\0 terminal</span><span><i style="--tint:var(--anatomy-faint)"></i>·· indéterminé</span></div>
+<h2 id="octets">4 · Les 293 octets d'une vraie ligne</h2>
+<p>Voici exactement ce que <code>insert 1 cstack foo@bar.com</code> écrit dans la page. L'id est en little-endian (<code>01 00 00 00</code>). Après chaque <code>\\0</code>, tout est à zéro : <code>shell.c</code> déclare <code>Vdbe statement = {0}</code>, et <code>strcpy</code> n'écrit que la chaîne et son <code>\\0</code>.</p>
+<div class="swatches"><span data-f="id"><i></i>id</span><span data-f="username"><i></i>username</span><span data-f="email"><i></i>email</span><span><i style="--tint:var(--anatomy-mid);background:transparent;box-shadow:inset 0 0 0 1px var(--anatomy-mid)"></i>\\0 terminal</span><span><i style="--tint:var(--anatomy-faint)"></i>00 de remplissage</span></div>
 ${hexDump()}
-<p>Sur ${ROW_SIZE} octets, seuls ${4 + 7 + 12} portent la donnée de cette ligne (4 d'id, 6 + 1 de username, 11 + 1 d'email) : ${pct(23, ROW_SIZE)}. Le reste est la réserve de largeur fixe.</p>
+<p>Sur ${ROW_SIZE} octets, seuls ${4 + 7 + 12} portent la donnée de cette ligne (4 d'id, 6 + 1 de username, 11 + 1 d'email) : ${pct(23, ROW_SIZE)}. Le reste est la réserve de largeur fixe, écrite telle quelle sur le disque.</p>
 
-<h2 id="page">3 · La page : ${PAGE_SIZE} octets, ${ROWS_PER_PAGE} lignes</h2>
-<p>Une page est un bloc brut de <code>PAGE_SIZE = 4096</code> octets, la taille d'une page mémoire classique. Les lignes y sont rangées bout à bout et ne débordent jamais sur la page suivante.</p>
+<h2 id="page">5 · La page : ${PAGE_SIZE} octets, ${ROWS_PER_PAGE} lignes</h2>
+<p>Une page est un bloc brut de <code>SQLITE_DEFAULT_PAGE_SIZE = 4096</code> octets, la taille d'une page mémoire classique. Les lignes y sont rangées bout à bout et ne débordent jamais sur la page suivante.</p>
 ${page.html}
 ${bar([...Array.from({ length: ROWS_PER_PAGE }, (_, i) => [i % 2 ? "username" : "email", ROW_SIZE, String(i)]), ["waste", PAGE_WASTE, String(PAGE_WASTE)]], PAGE_SIZE)}
 <div class="bar-legend"><span>0</span><span>${PAGE_USED}</span><span>${PAGE_SIZE}</span></div>
-<pre><span class="c">// row_slots(table, row_num), main.c</span>
-page_num    = row_num / ${ROWS_PER_PAGE};          <span class="c">// ROWS_PER_PAGE</span>
-row_offset  = row_num % ${ROWS_PER_PAGE};
-byte_offset = row_offset * ${ROW_SIZE};       <span class="c">// ROW_SIZE</span>
-<span class="c">// exemple : row_num = 27 → page 2, slot 1, octets 293–585</span></pre>
+<pre><span class="c">// rowSlot(db, iRow), vdbe.c (btree.c avec le curseur)</span>
+pgno        = iRow / ${ROWS_PER_PAGE};          <span class="c">// ROWS_PER_PAGE</span>
+row_offset  = iRow % ${ROWS_PER_PAGE};
+byte_offset = row_offset * ${ROW_SIZE};    <span class="c">// ROW_SIZE</span>
+<span class="c">// exemple : iRow = 27 → page 2, slot 1, octets 293–585 de la page</span></pre>
 <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Slot</th>${Array.from({ length: ROWS_PER_PAGE }, (_, i) => `<th style="text-align:right">${i}</th>`).join("")}</tr></thead>
 <tbody><tr><td>byte_offset</td>${Array.from({ length: ROWS_PER_PAGE }, (_, i) => `<td class="n">${i * ROW_SIZE}</td>`).join("")}</tr></tbody></table></div>
 
-<h2 id="table">4 · La table : 100 pointeurs, pages à la demande</h2>
-<p><code>Table</code> ne contient pas les lignes : seulement un compteur et 100 pointeurs. Une page n'est allouée par <code>malloc(PAGE_SIZE)</code> que lorsque <code>row_slots</code> y accède pour la première fois ; avant cela le pointeur vaut <code>NULL</code>.</p>
+<h2 id="cache">6 · Le cache du pager : 100 pointeurs, pages à la demande</h2>
+<p><code>Pager</code> ne contient pas les lignes : un descripteur de fichier, la taille du fichier à l'ouverture et 100 pointeurs. <code>sqlite3PagerGet</code> charge une page la première fois qu'on la demande : <code>calloc(4096)</code>, puis <code>read</code> si la page existe déjà dans le fichier. Avant, le pointeur vaut <code>NULL</code>.</p>
 ${table.html}
-<div class="tbl-wrap"><table class="tbl"><thead><tr><th>num_rows</th><th style="text-align:right">Pages</th><th style="text-align:right">Octets de pages</th><th style="text-align:right">Remplissage</th></tr></thead><tbody>
-${[0, 1, 13, 14, 100, 500, 1000, 1300].map((n) => { const p = Math.ceil(n / ROWS_PER_PAGE); return `<tr><td class="n" style="text-align:left">${nf(n)}</td><td class="n">${p}</td><td class="n">${nf(p * PAGE_SIZE)}</td><td class="n">${p ? pct(n * ROW_SIZE, p * PAGE_SIZE) : "–"}</td></tr>`; }).join("")}
+<div class="tbl-wrap"><table class="tbl"><thead><tr><th>nRow</th><th style="text-align:right">Pages</th><th style="text-align:right">Octets en cache</th><th style="text-align:right">Taille du fichier</th><th style="text-align:right">Remplissage</th></tr></thead><tbody>
+${[0, 1, 13, 14, 100, 500, 1000, 1300].map((n) => { const p = Math.ceil(n / ROWS_PER_PAGE); return `<tr><td class="n" style="text-align:left">${nf(n)}</td><td class="n">${p}</td><td class="n">${nf(p * PAGE_SIZE)}</td><td class="n">${nf(fileSizeOf(n))}</td><td class="n">${p ? pct(n * ROW_SIZE, p * PAGE_SIZE) : "–"}</td></tr>`; }).join("")}
 </tbody></table></div>
 
-<h2 id="structs">5 · Les structs en mémoire</h2>
-<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Struct</th><th style="text-align:right">sizeof</th><th>Disposition</th></tr></thead><tbody>
-<tr><td><code>Row</code></td><td class="n">296</td><td><code>id</code> @0 (4) · <code>username</code> @4 (33) · <code>email</code> @37 (256) · padding 3</td></tr>
-<tr><td><code>Table</code></td><td class="n">808</td><td><code>num_rows</code> @0 (4) · padding 4 · <code>pages[100]</code> @8 (100 × 8)</td></tr>
-<tr><td><code>Statement</code></td><td class="n">300</td><td><code>type</code> @0 (4, enum) · <code>row_to_insert</code> @4 (296)</td></tr>
-<tr><td><code>InputBuffer</code></td><td class="n">24</td><td><code>buffer</code> @0 (8) · <code>buffer_length</code> @8 (8) · <code>input_length</code> @16 (8)</td></tr>
-<tr><td>Page</td><td class="n">4096</td><td>bloc <code>malloc</code> brut, 13 × 293 + 287 libres</td></tr>
+<h2 id="curseur">7 · Le curseur</h2>
+<p>Aujourd'hui <code>vdbe.c</code> calcule lui-même où est la ligne <code>i</code>. Le curseur, <code>BtCursor</code>, est une <b>position dans la table</b> : le VDBE lui dit « début », « suivant », « fin ? », « lis » ou « insère », et seul <code>btree.c</code> sait comment les lignes sont rangées. Le jour du B-tree, seul ce fichier changera. Le détail est dans <code>docs/cursor.md</code> ; ce n'est pas encore dans <code>src/</code>.</p>
+${cur.html}
+<h3>Avant et après, dans vdbe.c</h3>
+<div class="vs"><div><h4>Aujourd'hui</h4><pre>for (u32 i = 0; i &lt; db-&gt;nRow; i++) {
+  sqlite3VdbeSerialGet(<b>rowSlot(db, i)</b>, &amp;row);
+  print_row(&amp;row);
+}</pre></div><div><h4>Avec le curseur</h4><pre>sqlite3BtreeCursor(db, &amp;cur);
+sqlite3BtreeFirst(&amp;cur);
+while (!sqlite3BtreeEof(&amp;cur)) {
+  sqlite3VdbeSerialGet(
+    <b>sqlite3BtreePayloadFetch(&amp;cur, &amp;nAmt)</b>, &amp;row);
+  print_row(&amp;row);
+  sqlite3BtreeNext(&amp;cur);
+}</pre></div></div>
+<h3>Ce que chaque fonction fait chez SQLite</h3>
+<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tutoriel</th><th>Ici (btree.c)</th><th>Opcode SQLite</th></tr></thead><tbody>
+<tr><td><code>Cursor</code></td><td><code>BtCursor { db, iRow, eState }</code></td><td></td></tr>
+<tr><td><code>malloc</code> du curseur</td><td><code>sqlite3BtreeCursor(db, &amp;cur)</code>, curseur sur la pile</td><td><code>OP_OpenRead</code> / <code>OP_OpenWrite</code></td></tr>
+<tr><td><code>table_start</code></td><td><code>sqlite3BtreeFirst</code></td><td><code>OP_Rewind</code></td></tr>
+<tr><td><code>cursor_advance</code></td><td><code>sqlite3BtreeNext</code></td><td><code>OP_Next</code></td></tr>
+<tr><td><code>end_of_table</code></td><td><code>eState != CURSOR_VALID</code>, lu par <code>sqlite3BtreeEof</code></td><td></td></tr>
+<tr><td><code>cursor_value</code> (lecture)</td><td><code>sqlite3BtreePayloadFetch</code></td><td><code>OP_Column</code></td></tr>
+<tr><td><code>cursor_value</code> + <code>num_rows += 1</code></td><td><code>sqlite3BtreeInsert</code> copie un enregistrement préparé</td><td><code>OP_MakeRecord</code> + <code>OP_Insert</code></td></tr>
+<tr><td><code>free(cursor)</code></td><td>rien à libérer</td><td><code>OP_Close</code></td></tr>
 </tbody></table></div>
-${bar([["pad", 4, "num_rows"], ["waste", 4, "pad"], ...Array.from({ length: 10 }, (_, i) => [i % 2 ? "username" : "email", 80, `pages[${i * 10}…${i * 10 + 9}]`])], 808)}
-<div class="bar-legend"><span>0</span><span>8</span><span>808</span></div>
 
-<h2 id="cycle">6 · Le trajet d'un insert</h2>
-<pre><span class="c">sqlite > insert 1 cstack foo@bar.com</span>
-read_input        getline → InputBuffer.buffer, '\\n' remplacé par '\\0'
-prepare_statement strncmp("insert", 6) → prepare_insert
-prepare_insert    strtok ×4 · atoi(id) · id &lt; 0 ? · strlen ≤ 32 / ≤ 255 ?
-                  strcpy → Statement.row_to_insert            <span class="c">(pile, 300 o)</span>
-execute_insert    num_rows ≥ ${TABLE_MAX_ROWS} ? → EXECUTE_TABLE_FULL
-row_slots         page = num_rows / 13 · malloc si NULL · + (num_rows % 13) × 293
-serialize_row     memcpy 4 @0 · memcpy 33 @4 · memcpy 256 @37 <span class="c">(293 o)</span>
-                  num_rows += 1 → "Executed."</pre>
-<p><code>select</code> fait l'inverse : pour chaque <code>i &lt; num_rows</code>, <code>deserialize_row</code> recopie les 293 octets dans un <code>Row</code> local et l'affiche. C'est un balayage complet à chaque fois : pas d'index.</p>
+<h2 id="disque">8 · Sur le disque</h2>
+<p>Rien n'est écrit pendant que la base tourne : les pages restent dans le cache. <code>sqlite3_close</code> écrit d'abord les pages pleines (4096 octets chacune, remplissage compris), puis la dernière page avec seulement ses lignes. À l'ouverture, <code>sqlite3_open</code> refait le calcul à l'envers depuis la taille du fichier. Faites glisser <code>nRow</code>.</p>
+${disk.html}
+<div class="swatches"><span style="--tint:var(--anatomy-blue)"><i></i>lignes d'une page pleine</span><span style="--tint:var(--anatomy-green)"><i></i>lignes de la dernière page</span><span><i style="background:repeating-linear-gradient(135deg,transparent 0 3px,var(--anatomy-mid) 3px 4px)"></i>${PAGE_WASTE} octets de remplissage, écrits à zéro</span><span><i style="background:transparent;outline:1px dashed var(--anatomy-lo)"></i>absent du fichier</span></div>
 
-<h2 id="limites">7 · Limites et points à surveiller</h2>
+<h2 id="structs">9 · Les structs en mémoire</h2>
+<p>Chaque bande est un struct, à l'échelle de ses octets (les petits champs sont élargis pour rester lisibles). Les hachures sont le padding ajouté par le compilateur pour l'alignement.</p>
+<div class="structs">${structStrips()}</div>
+<p>Une page n'est pas un struct : c'est un bloc de ${PAGE_SIZE} octets alloué par <code>calloc</code>, ${ROWS_PER_PAGE} × ${ROW_SIZE} + ${PAGE_WASTE} libres.</p>
+
+<h2 id="limites">10 · Limites et points à surveiller</h2>
 <ul>
-<li><b>Tout est en RAM.</b> <code>.exit</code> libère les pages ; rien n'est écrit sur disque.</li>
-<li><b>${pct(PAGE_WASTE, PAGE_SIZE)} de chaque page est perdu</b> (${PAGE_WASTE} octets), soit ${nf(PAGE_WASTE * TABLE_MAX_PAGES)} octets sur une table pleine.</li>
+<li><b>Écriture seulement à la fermeture.</b> Un crash, un <code>kill</code> ou un <code>exit</code> ailleurs que dans <code>sqlite3_close</code> perd toutes les lignes insérées depuis l'ouverture. Le WAL de la roadmap sert à ça.</li>
+<li><b>${pct(PAGE_WASTE, PAGE_SIZE)} de chaque page est perdu</b> (${PAGE_WASTE} octets), soit ${nf(PAGE_WASTE * TABLE_MAX_PAGES)} octets sur une table pleine, en RAM comme sur disque.</li>
 <li><b>Largeur fixe.</b> Une ligne coûte toujours ${ROW_SIZE} octets, même pour <code>insert 1 a b</code>.</li>
-<li><b>Octets non initialisés.</b> Ce qui suit le <code>\\0</code> vient de la pile. Le jour où les pages iront sur disque, ces octets y partiront aussi : un <code>memset</code> de <code>row_to_insert</code> avant le <code>strcpy</code> les fixerait à zéro.</li>
-<li><b><code>atoi</code></b> ne détecte pas un id hors de <code>int</code> ni un id non numérique (<code>insert abc …</code> donne id 0).</li>
-<li><b>Ordre de libération.</b> <code>free_table</code> s'arrête au premier pointeur <code>NULL</code> ; c'est correct tant que les pages sont allouées dans l'ordre, ce que garantit l'insertion séquentielle.</li>
+<li><b>Le format dépend de la machine.</b> L'id est écrit avec <code>memcpy</code>, donc en little-endian sur arm64 et x86. Un fichier ouvert sur une machine big-endian lirait des ids faux. SQLite écrit ses entiers en big-endian pour cette raison.</li>
+<li><b>Un fichier tronqué au milieu d'une ligne</b> perd cette ligne en silence : <code>sqlite3_open</code> arrondit <code>(szFile % 4096) / 293</code> vers le bas.</li>
+<li><b>Pas d'index.</b> <code>select</code> balaie toutes les lignes ; chercher un id coûte nRow lectures.</li>
 </ul>
 </article>`;
 
@@ -621,7 +703,7 @@ const html = k.pageHtml({
   theme: "dark",
   width: 760,
   body: `<style>${DOC_CSS}</style>${body}`,
-  script: kitScript() + themeScript + row.live + page.live + table.live,
+  script: kitScript() + themeScript + pipe.live + row.live + page.live + table.live + cur.live + graph.live + disk.live,
 }).replace('<html lang="en">', '<html lang="fr">');
 writeFileSync(join(HERE, "db-anatomy.html"), html);
 console.log("wrote docs/anatomy/db-anatomy.html", (html.length / 1024).toFixed(0) + " KB");

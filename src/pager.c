@@ -1,5 +1,20 @@
+/*
+** pager.c
+**
+** The pager: reads and writes fixed-size pages of the database file and
+** keeps them in an in-memory cache (Pager.apPage). It knows nothing about
+** rows; callers address the file by page number only.
+*/
 #include "sqliteInt.h"
 
+/*
+** sqlite3PagerFlushPage
+**    Write the first nByte bytes of cached page pgno to the file at offset
+**    pgno * SQLITE_DEFAULT_PAGE_SIZE.
+**
+** The page stays in the cache. Exits the process if the page is not
+** cached or if the seek or write fails.
+*/
 void sqlite3PagerFlushPage(Pager *pPager, Pgno pgno, u32 nByte)
 {
   if (pPager->apPage[pgno] == NULL) {
@@ -25,6 +40,16 @@ void sqlite3PagerFlushPage(Pager *pPager, Pgno pgno, u32 nByte)
   }
 }
 
+/*
+** sqlite3PagerGet
+**    Return the in-memory copy of page pgno, loading it on a cache miss.
+**
+** On a miss, a zeroed page is allocated. If the page exists in the file
+** (including a partial last page), its contents are read from disk;
+** otherwise it stays zeroed, ready to receive new rows.
+**
+** Exits the process if pgno >= SQLITE_MAX_PAGE_COUNT or the read fails.
+*/
 void *sqlite3PagerGet(Pager *pPager, Pgno pgno)
 {
   if (pgno >= SQLITE_MAX_PAGE_COUNT) {
@@ -57,7 +82,13 @@ void *sqlite3PagerGet(Pager *pPager, Pgno pgno)
   return pPager->apPage[pgno];
 }
 
-// Open the db file and keeps track of its size and also initializing the page cache to all NULLs.
+/*
+** sqlite3PagerOpen
+**    Open (or create) the database file zFilename and return a new Pager.
+**
+** Records the file size and sets every cache slot to NULL; no page is
+** read yet. Exits the process if the file cannot be opened.
+*/
 Pager *sqlite3PagerOpen(const char *zFilename)
 {
   int fd = open(zFilename, O_RDWR | O_CREAT, S_IWUSR | S_IRUSR);
