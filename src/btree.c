@@ -1,5 +1,7 @@
 #include "sqliteInt.h"
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 
 /* Node header layout */
 static const u32 NODE_TYPE_SIZE = sizeof(uint8_t);
@@ -25,6 +27,46 @@ static const u32 LEAF_NODE_CELL_SIZE = LEAF_NODE_KEY_SIZE + LEAF_NODE_VALUE_SIZE
 static const u32 LEAF_NODE_SPACE_FOR_CELLS = SQLITE_DEFAULT_PAGE_SIZE - LEAF_NODE_HEADER_SIZE;
 static const u32 LEAF_NODE_MAX_CELLS = LEAF_NODE_SPACE_FOR_CELLS / LEAF_NODE_CELL_SIZE;
 
+static u32 *leafNodeNumCells(void *pNode)
+{
+    return (u32 *)(pNode + LEAF_NODE_NUM_CELLS_OFFSET);
+}
+
+static void *leafNodeCell(void *pNode, u32 cell_num)
+{
+    return (pNode + LEAF_NODE_HEADER_SIZE + (LEAF_NODE_CELL_SIZE * cell_num));
+}
+
+static u32 *leafNodeKey(void *pNode, u32 cell_num)
+{
+    void *cell = leafNodeCell(pNode, cell_num);
+    return (u32 *)(cell + LEAF_NODE_KEY_OFFSET);
+}
+
+static void *leafNodeValue(void *pNode, u32 cell_num)
+{
+    void *cell = leafNodeCell(pNode, cell_num);
+    return (cell + LEAF_NODE_VALUE_OFFSET);
+}
+
+static void initializeLeafNode(void *pNode)
+{
+    *leafNodeNumCells(pNode) = 0;
+}
+
+static void leafNodeInsert(void *pNode, u32 key, Row *value)
+{
+    u32 num_cells = *leafNodeNumCells(pNode);
+
+    if (num_cells >= LEAF_NODE_MAX_CELLS) {
+        printf("TODO: implement splitting a leaf node.\n");
+        exit(EXIT_FAILURE);
+    }
+
+    *leafNodeKey(pNode, num_cells) = key;
+    memcpy(leafNodeValue(pNode, num_cells), value, ROW_SIZE);
+    *leafNodeNumCells(pNode) = num_cells + 1;
+}
 
 static void *rowSlot(sqlite3 *db, u32 iRow) {
     Pgno pgno = iRow / ROWS_PER_PAGE;
