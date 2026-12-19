@@ -19,14 +19,16 @@ The database is a single file: a B-tree of 4096-byte pages. File and function na
 - [x] B-tree leaf node and cursor
 - [x] Binary search, sorted keys, duplicate key error
 
-## Roadmap (easiest first)
+## Roadmap
 
 - [ ] PRAGMAs: `page_size`, `page_count`, `integrity_check`
 - [ ] Splitting leaf nodes, internal nodes
-- [ ] WASM build: run the database in the browser
+- [ ] WASM build: run the database in the browser (Emscripten, or wasi-sdk + wasmtime)
 - [ ] Crash recovery: rollback journal, then WAL
 - [ ] MVCC: readers never block writers
-- [ ] Cloud: store pages in object storage
-- [ ] Durable Objects: one database per object, on the edge
+- [ ] Cloud: store pages in object storage (MinIO locally, then Cloudflare R2)
+- [ ] Durable Objects: one database per object, on the edge (`wrangler dev` locally)
+
+All of these tools are free and run locally.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the source layout.
