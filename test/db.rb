@@ -129,16 +129,15 @@ describe 'database' do
         script << ".btree"
         script << ".exit"
         result = run_script(script)
-        # keys stay in insertion order for now (no sorting until part 9)
         expect(result).to match_array([
             "sqlite > Executed.",
             "sqlite > Executed.",
             "sqlite > Executed.",
             "sqlite > Tree:",
             "leaf (size 3)",
-            "  - 0 : 3",
-            "  - 1 : 1",
-            "  - 2 : 2",
+            "  - 0 : 1",
+            "  - 1 : 2",
+            "  - 2 : 3",
             "sqlite > ",
         ])
     end
