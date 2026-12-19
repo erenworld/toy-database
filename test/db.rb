@@ -32,12 +32,13 @@ describe 'database' do
         ])
     end
 
-    it 'prints error message when table is full' do
-        script = (1..1401).map do |i|
+    it 'prints error message when the leaf is full (14th insert)' do
+        script = (1..14).map do |i|
             "insert #{i} user#{i} person#{i}@example.com"
         end
         script << ".exit"
         result = run_script(script)
+        expect(result[-3]).to eq('sqlite > Executed.')
         expect(result[-2]).to eq('sqlite > Error: Table full.')
     end
 
@@ -88,8 +89,8 @@ describe 'database' do
         ])
     end
 
-    it 'keeps the right row count across full pages' do
-        script = (1..196).map do |i|
+    it 'keeps 13 rows (one full leaf) after reopening' do
+        script = (1..13).map do |i|
             "insert #{i} user#{i} person#{i}@example.com"
         end
         script << ".exit"
@@ -98,9 +99,79 @@ describe 'database' do
             "select",
             ".exit",
         ])
-        # 196 rows + "Executed." + final prompt
-        expect(result.size).to eq(198)
-        expect(result[-3]).to eq("(196, user196, person196@example.com)")
+        # 13 rows + "Executed." + final prompt
+        expect(result.size).to eq(15)
+        expect(result[0]).to eq("sqlite > (1, user1, person1@example.com)")
+        expect(result[-3]).to eq("(13, user13, person13@example.com)")
+    end
+
+    it 'prints constants' do
+        result = run_script([
+            ".constants",
+            ".exit",
+        ])
+        expect(result).to match_array([
+            "sqlite > Constants:",
+            "ROW_SIZE: 293",
+            "COMMON_NODE_HEADER_SIZE: 6",
+            "LEAF_NODE_HEADER_SIZE: 10",
+            "LEAF_NODE_CELL_SIZE: 297",
+            "LEAF_NODE_SPACE_FOR_CELLS: 4086",
+            "LEAF_NODE_MAX_CELLS: 13",
+            "sqlite > ",
+        ])
+    end
+
+    it 'prints the structure of a one-node btree' do
+        script = [3, 1, 2].map do |i|
+            "insert #{i} user#{i} person#{i}@example.com"
+        end
+        script << ".btree"
+        script << ".exit"
+        result = run_script(script)
+        # keys stay in insertion order for now (no sorting until part 9)
+        expect(result).to match_array([
+            "sqlite > Executed.",
+            "sqlite > Executed.",
+            "sqlite > Executed.",
+            "sqlite > Tree:",
+            "leaf (size 3)",
+            "  - 0 : 3",
+            "  - 1 : 1",
+            "  - 2 : 2",
+            "sqlite > ",
+        ])
+    end
+
+    it 'prints the same btree after reopening the file' do
+        run_script([
+            "insert 1 user1 person1@example.com",
+            "insert 2 user2 person2@example.com",
+            ".exit",
+        ])
+        result = run_script([
+            ".btree",
+            ".exit",
+        ])
+        expect(result).to match_array([
+            "sqlite > Tree:",
+            "leaf (size 2)",
+            "  - 0 : 1",
+            "  - 1 : 2",
+            "sqlite > ",
+        ])
+    end
+
+    it 'prints an empty leaf for a new database' do
+        result = run_script([
+            ".btree",
+            ".exit",
+        ])
+        expect(result).to match_array([
+            "sqlite > Tree:",
+            "leaf (size 0)",
+            "sqlite > ",
+        ])
     end
 
     it 'rejects a non-numeric id' do
@@ -155,6 +226,87 @@ describe 'database' do
         ])
         expect(result2).to match_array([
             "sqlite > (1, user1, person1@example.com)",
+            "Executed.",
+            "sqlite > ",
+        ])
+    end
+
+    it 'prints an error message if there is a duplicate id' do
+        result = run_script([
+            "insert 1 user1 person1@example.com",
+            "insert 1 user1 person1@example.com",
+            "select",
+            ".exit",
+        ])
+        expect(result).to eq([
+            "sqlite > Executed.",
+            "sqlite > Error: Duplicate key.",
+            "sqlite > (1, user1, person1@example.com)",
+            "Executed.",
+            "sqlite > ",
+        ])
+    end
+
+    it 'keeps rows sorted by id' do
+        result = run_script([
+            "insert 3 user3 person3@example.com",
+            "insert 1 user1 person1@example.com",
+            "insert 2 user2 person2@example.com",
+            "select",
+            ".exit",
+        ])
+        expect(result).to eq([
+            "sqlite > Executed.",
+            "sqlite > Executed.",
+            "sqlite > Executed.",
+            "sqlite > (1, user1, person1@example.com)",
+            "(2, user2, person2@example.com)",
+            "(3, user3, person3@example.com)",
+            "Executed.",
+            "sqlite > ",
+        ])
+    end
+
+    it 'sorts rows inserted in reverse order' do
+        script = [5, 4, 3, 2, 1].map do |i|
+            "insert #{i} user#{i} person#{i}@example.com"
+        end
+        script << "select"
+        script << ".exit"
+        result = run_script(script)
+        expect(result).to eq([
+            "sqlite > Executed.",
+            "sqlite > Executed.",
+            "sqlite > Executed.",
+            "sqlite > Executed.",
+            "sqlite > Executed.",
+            "sqlite > (1, user1, person1@example.com)",
+            "(2, user2, person2@example.com)",
+            "(3, user3, person3@example.com)",
+            "(4, user4, person4@example.com)",
+            "(5, user5, person5@example.com)",
+            "Executed.",
+            "sqlite > ",
+        ])
+    end
+
+    it 'rejects a duplicate in the middle and keeps the order' do
+        result = run_script([
+            "insert 1 user1 person1@example.com",
+            "insert 3 user3 person3@example.com",
+            "insert 2 user2 person2@example.com",
+            "insert 2 userX personX@example.com",
+            "select",
+            ".exit",
+        ])
+        expect(result).to eq([
+            "sqlite > Executed.",
+            "sqlite > Executed.",
+            "sqlite > Executed.",
+            "sqlite > Error: Duplicate key.",
+            "sqlite > (1, user1, person1@example.com)",
+            "(2, user2, person2@example.com)",
+            "(3, user3, person3@example.com)",
             "Executed.",
             "sqlite > ",
         ])
