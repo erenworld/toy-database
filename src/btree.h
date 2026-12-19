@@ -26,4 +26,12 @@ void *sqlite3BtreePayloadFetch(BtCursor *pCur);
 
 int sqlite3BtreeInsert(BtCursor *pCur, void *pData, u32 nData);
 
+void sqlite3BtreeInit(sqlite3 *db);
+
+void sqlite3BtreePrintConstants(void);
+
+void sqlite3BtreePrintTree(sqlite3 *db);
+
+void sqlite3BtreeMoveto(BtCursor *pCur, u32 key, int *pRes);
+
 #endif

@@ -1,9 +1,10 @@
+#include "btree.h"
+#include "sqlite3.h"
 #include "sqliteInt.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* Node header layout */
 static const u32 NODE_TYPE_SIZE = sizeof(uint8_t);
 static const u32 NODE_TYPE_OFFSET = 0;
 
@@ -18,7 +19,6 @@ static const u32 LEAF_NODE_NUM_CELLS_SIZE = sizeof(uint32_t);
 static const u32 LEAF_NODE_NUM_CELLS_OFFSET = COMMON_NODE_HEADER_SIZE;
 static const u32 LEAF_NODE_HEADER_SIZE = COMMON_NODE_HEADER_SIZE + LEAF_NODE_NUM_CELLS_SIZE;
 
-/* Leaf node body layout */
 static const u32 LEAF_NODE_KEY_SIZE = sizeof(uint32_t);
 static const u32 LEAF_NODE_KEY_OFFSET = 0;
 static const u32 LEAF_NODE_VALUE_SIZE = ROW_SIZE;
@@ -27,9 +27,21 @@ static const u32 LEAF_NODE_CELL_SIZE = LEAF_NODE_KEY_SIZE + LEAF_NODE_VALUE_SIZE
 static const u32 LEAF_NODE_SPACE_FOR_CELLS = SQLITE_DEFAULT_PAGE_SIZE - LEAF_NODE_HEADER_SIZE;
 static const u32 LEAF_NODE_MAX_CELLS = LEAF_NODE_SPACE_FOR_CELLS / LEAF_NODE_CELL_SIZE;
 
-static u32 *leafNodeNumCells(void *pNode)
+static u32 get4byte(const void *p)
 {
-    return (u32 *)(pNode + LEAF_NODE_NUM_CELLS_OFFSET);
+    u32 v;
+    memcpy(&v, p, sizeof(u32));
+    return v;
+}
+
+static void put4byte(void *p, u32 v)
+{
+    memcpy(p, &v, sizeof(u32));
+}
+
+static void *leafNodeNumCells(void *pNode)
+{
+    return pNode + LEAF_NODE_NUM_CELLS_OFFSET;
 }
 
 static void *leafNodeCell(void *pNode, u32 cell_num)
@@ -37,10 +49,10 @@ static void *leafNodeCell(void *pNode, u32 cell_num)
     return (pNode + LEAF_NODE_HEADER_SIZE + (LEAF_NODE_CELL_SIZE * cell_num));
 }
 
-static u32 *leafNodeKey(void *pNode, u32 cell_num)
+static void *leafNodeKey(void *pNode, u32 cell_num)
 {
     void *cell = leafNodeCell(pNode, cell_num);
-    return (u32 *)(cell + LEAF_NODE_KEY_OFFSET);
+    return cell + LEAF_NODE_KEY_OFFSET;
 }
 
 static void *leafNodeValue(void *pNode, u32 cell_num)
@@ -51,29 +63,32 @@ static void *leafNodeValue(void *pNode, u32 cell_num)
 
 static void initializeLeafNode(void *pNode)
 {
-    *leafNodeNumCells(pNode) = 0;
+    put4byte(leafNodeNumCells(pNode), 0);
 }
 
-static void leafNodeInsert(void *pNode, u32 key, Row *value)
+void sqlite3BtreeInit(sqlite3 *db)
 {
-    u32 num_cells = *leafNodeNumCells(pNode);
+    void *pRoot = sqlite3PagerGet(db->pPager, 0);
+    initializeLeafNode(pRoot);
+}
+
+static void leafNodeInsert(void *pNode, u32 cell_num, u32 key, void *value)
+{
+    u32 num_cells = get4byte(leafNodeNumCells(pNode));
 
     if (num_cells >= LEAF_NODE_MAX_CELLS) {
         printf("TODO: implement splitting a leaf node.\n");
         exit(EXIT_FAILURE);
     }
 
-    *leafNodeKey(pNode, num_cells) = key;
-    memcpy(leafNodeValue(pNode, num_cells), value, ROW_SIZE);
-    *leafNodeNumCells(pNode) = num_cells + 1;
-}
-
-static void *rowSlot(sqlite3 *db, u32 iRow) {
-    Pgno pgno = iRow / ROWS_PER_PAGE;
-    void *page = sqlite3PagerGet(db->pPager, pgno);
-    u32 row_offset = iRow % ROWS_PER_PAGE;
-    u32 byte_offset = row_offset * ROW_SIZE;
-    return page + byte_offset;
+    if (cell_num < num_cells) {
+        for (u32 i = num_cells; i > cell_num; i--) {
+            memcpy(leafNodeCell(pNode, i), leafNodeCell(pNode, i - 1), LEAF_NODE_CELL_SIZE);
+        } 
+    }
+    put4byte(leafNodeKey(pNode, cell_num), key);
+    memcpy(leafNodeValue(pNode, cell_num), value, ROW_SIZE);
+    put4byte(leafNodeNumCells(pNode), num_cells + 1);
 }
 
 void sqlite3BtreeCursor(sqlite3 *db, BtCursor *pCur)
@@ -83,16 +98,43 @@ void sqlite3BtreeCursor(sqlite3 *db, BtCursor *pCur)
     pCur->eof = 1;
 }
 
+void sqlite3BtreeMoveto(BtCursor *pCur, u32 key, int *pRes)
+{
+    void *pNode = sqlite3PagerGet(pCur->db->pPager, 0);
+    u32 num_cells = get4byte(leafNodeNumCells(pNode));
+    u32 lwr = 0;
+    u32 upr = num_cells;
+
+    while (lwr != upr) {
+        u32 mid_cell = (upr + lwr) >> 1;
+        u32 mid_key = get4byte(leafNodeKey(pNode, mid_cell));
+
+        if (key == mid_key) {
+            pCur->iRow = mid_cell;
+            *pRes = 0;
+            return;
+        } else if (key < mid_key) {
+            upr = mid_cell;
+        } else {
+            lwr = mid_cell + 1;
+        }
+    }
+    *pRes = 1;
+    pCur->iRow = upr;
+}
+
 void sqlite3BtreeFirst(BtCursor *pCur)
 {
+    void *pNode = sqlite3PagerGet(pCur->db->pPager, 0);
     pCur->iRow = 0;
-    pCur->eof = (pCur->db->nRow == 0);
+    pCur->eof = (get4byte(leafNodeNumCells(pNode)) == 0);
 }
 
 void sqlite3BtreeNext(BtCursor *pCur)
 {
+    void *pNode = sqlite3PagerGet(pCur->db->pPager, 0);
     pCur->iRow++;
-    pCur->eof = (pCur->iRow >= pCur->db->nRow);
+    pCur->eof = (pCur->iRow >= get4byte(leafNodeNumCells(pNode)));
 }
 
 int sqlite3BtreeEof(BtCursor *pCur)
@@ -102,17 +144,45 @@ int sqlite3BtreeEof(BtCursor *pCur)
 
 void *sqlite3BtreePayloadFetch(BtCursor *pCur)
 {
-    return rowSlot(pCur->db, pCur->iRow);
-}
+    void *pNode = sqlite3PagerGet(pCur->db->pPager, 0);
+    return leafNodeValue(pNode, pCur->iRow);
+} 
 
 int sqlite3BtreeInsert(BtCursor *pCur, void *pData, u32 nData)
 {
     sqlite3 *db = pCur->db;
-    
-    if (db->nRow >= TABLE_MAX_ROWS) {
+    u32 key = get4byte(pData);
+    void *pNode = sqlite3PagerGet(db->pPager, 0);
+    int res;
+    sqlite3BtreeMoveto(pCur, key, &res);
+
+    if (res == 0) { return 2; }
+
+    if (get4byte(leafNodeNumCells(pNode)) >= LEAF_NODE_MAX_CELLS) {
         return 1;
     }
-    memcpy(rowSlot(db, db->nRow), pData, nData);
-    db->nRow += 1;
+
+    leafNodeInsert(pNode, pCur->iRow, key, pData);
     return 0;
+}
+
+void sqlite3BtreePrintConstants(void) {
+    printf("ROW_SIZE: %u\n", ROW_SIZE);
+    printf("COMMON_NODE_HEADER_SIZE: %u\n", COMMON_NODE_HEADER_SIZE);
+    printf("LEAF_NODE_HEADER_SIZE: %u\n", LEAF_NODE_HEADER_SIZE);
+    printf("LEAF_NODE_CELL_SIZE: %u\n", LEAF_NODE_CELL_SIZE);
+    printf("LEAF_NODE_SPACE_FOR_CELLS: %u\n", LEAF_NODE_SPACE_FOR_CELLS);
+    printf("LEAF_NODE_MAX_CELLS: %u\n", LEAF_NODE_MAX_CELLS);
+}
+
+void sqlite3BtreePrintTree(sqlite3 *db)
+{
+    void *pNode = sqlite3PagerGet(db->pPager, 0);
+    u32 num_cells = get4byte(leafNodeNumCells(pNode));
+
+    printf("Tree:\n");
+    printf("leaf (size %u)\n", num_cells);
+    for (u32 i = 0; i < num_cells; i++) {
+        printf("  - %u : %u\n", i, get4byte(leafNodeKey(pNode, i)));
+    }
 }
