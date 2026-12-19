@@ -1,3 +1,4 @@
+#include "sqlite3.h"
 #include "sqliteInt.h"
 
 static void print_row(Row *row) {
@@ -11,8 +12,12 @@ static ExecuteResult vdbeExecInsert(Vdbe *p, sqlite3 *db)
 
   BtCursor cur;
   sqlite3BtreeCursor(db, &cur);
-  if (sqlite3BtreeInsert(&cur, aRecord, ROW_SIZE)) {
+  int rc = sqlite3BtreeInsert(&cur, aRecord, ROW_SIZE);
+  if (rc == 1) {
     return EXECUTE_TABLE_FULL;
+  }
+  if (rc == 2) {
+    return EXECUTE_DUPLICATE_KEY;
   }
   return EXECUTE_SUCCESS;
 }
