@@ -1,29 +1,32 @@
-## Toy database in C
+# Toy Database
 
-The entire database is stored in a single file!
+A small SQLite clone in C.
+
+The database is a single file: a B-tree of 4096-byte pages. File and function names mirror SQLite.
+
+    make            # build ./db
+    ./db test.db    # open or create a database
+    make test       # run the RSpec tests
+
+    sqlite > insert 1 alice alice@example.com
+    sqlite > select
+    sqlite > .btree
 
 ## Features
 
-- [x] Interactive REPL
-- [x] `insert <id> <username> <email>` and `select` statements
-- [x] Fixed-schema rows (`id`, `username` ≤ 32 chars, `email` ≤ 255 chars)
-- [x] Compact row serialization / deserialization into 4 KB pages
-- [x] In-memory table of up to 100 pages
-- [x] Input validation: syntax errors, negative IDs, strings too long, table full
-- [x] RSpec integration tests (`make test`)
-- [ ] Persistence to disk
-- [ ] WAL: write changes to a log before applying them, for crash recovery and durability
-- [ ] MVCC: keep several versions of each row so readers never block writers
-- [ ] Cloud: store the database in the cloud (e.g. object storage) and access it remotely
+- [x] REPL with `insert`, `select` and meta-commands (`.btree`, `.constants`, `.exit`)
+- [x] Persistence to a single file (pager, 4 KB pages)
+- [x] B-tree leaf node and cursor
+- [x] Binary search, sorted keys, duplicate key error
 
+## Roadmap (easiest first)
 
-## Questions
+- [ ] PRAGMAs: `page_size`, `page_count`, `integrity_check`
+- [ ] Splitting leaf nodes, internal nodes
+- [ ] WASM build: run the database in the browser
+- [ ] Crash recovery: rollback journal, then WAL
+- [ ] MVCC: readers never block writers
+- [ ] Cloud: store pages in object storage
+- [ ] Durable Objects: one database per object, on the edge
 
-- What format is data saved in? (in memory and on disk)
-- When does it move from memory to disk?
-- Why can there only be one primary key per table?
-- How does rolling back a transaction work?
-- How are indexes formatted?
-- When and how does a full table scan happen?
-- What format is a prepared statement saved in?
-- vim mydb.db + :%!xxd
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the source layout.
