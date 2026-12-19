@@ -1,0 +1,30 @@
+proc do_test {name script expected} {
+    set out [string trim [uplevel 1 $script]]
+    if {$out eq [string trim $expected]} {
+        puts "$name ok"
+    } else {
+        puts "$name FAIL"
+        puts "  expected: $expected"
+        puts "  got:      $out"
+    }
+}
+
+proc run_db {lines} {
+    file delete test.db
+    return [exec ./db test.db << "[join $lines \n]\n"]
+}
+
+do_test btree-1.1 {
+    run_db {
+        "insert 1 user1 person1@example.com"
+        "insert 1 user1 person1@example.com"
+        "select"
+        ".exit"
+    }
+} {
+sqlite > Executed.
+sqlite > Error: Duplicate key.
+sqlite > (1, user1, person1@example.com)
+Executed.
+sqlite >
+}
