@@ -1,4 +1,7 @@
+#include "btree.h"
+#include "sqlite3.h"
 #include "sqliteInt.h"
+#include <string.h>
 
 typedef enum {
   META_COMMAND_SUCCESS,
@@ -49,6 +52,13 @@ static MetaCommandResult do_meta_command(InputBuffer *input_buffer, sqlite3 *db)
     close_input_buffer(input_buffer);
     sqlite3_close(db);
     exit(EXIT_SUCCESS);
+  } else if (strcmp(input_buffer->buffer, ".constants") == 0) {
+    printf("Constants:\n");
+    sqlite3BtreePrintConstants();
+    return META_COMMAND_SUCCESS;
+  } else if (strcmp(input_buffer->buffer, ".btree") == 0) {
+    sqlite3BtreePrintTree(db);
+    return META_COMMAND_SUCCESS;
   } else {
     return META_UNRECOGNIZED_COMMAND;
   }
@@ -105,6 +115,9 @@ int main(int argc, char *argv[]) {
       break;
     case (EXECUTE_TABLE_FULL):
       printf("Error: Table full.\n");
+      break;
+    case (EXECUTE_DUPLICATE_KEY):
+      printf("Error: Duplicate key.\n");
       break;
     }
   }
