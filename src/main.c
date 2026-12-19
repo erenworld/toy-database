@@ -3,13 +3,12 @@
 sqlite3 *sqlite3_open(const char *zFilename) {
   Pager *pPager = sqlite3PagerOpen(zFilename);
 
-  u32 num_full_pages = pPager->szFile / SQLITE_DEFAULT_PAGE_SIZE;
-  u32 remainder = pPager->szFile % SQLITE_DEFAULT_PAGE_SIZE;
-  u32 nRow = num_full_pages * ROWS_PER_PAGE + remainder / ROW_SIZE;
-
   sqlite3 *db = malloc(sizeof(sqlite3));
   db->pPager = pPager;
-  db->nRow = nRow;
+
+  if (pPager->szFile == 0) {
+    sqlite3BtreeInit(db);
+  }
 
   return db;
 }
@@ -17,25 +16,14 @@ sqlite3 *sqlite3_open(const char *zFilename) {
 void sqlite3_close(sqlite3 *db)
 {
   Pager *pPager = db->pPager;
-  u32 num_full_pages = db->nRow / ROWS_PER_PAGE;
 
-  for (u32 i = 0; i < num_full_pages; i++) {
+  for (u32 i = 0; i < SQLITE_MAX_PAGE_COUNT; i++) {
     if (pPager->apPage[i] == NULL) {
       continue;
     }
     sqlite3PagerFlushPage(pPager, i, SQLITE_DEFAULT_PAGE_SIZE);
     free(pPager->apPage[i]);
     pPager->apPage[i] = NULL;
-  }
-
-  u32 num_additional_rows = db->nRow % ROWS_PER_PAGE;
-  if (num_additional_rows > 0) {
-    Pgno pgno = num_full_pages;
-    if (pPager->apPage[pgno] != NULL) {
-      sqlite3PagerFlushPage(pPager, pgno, num_additional_rows * ROW_SIZE);
-      free(pPager->apPage[pgno]);
-      pPager->apPage[pgno] = NULL;
-    }
   }
 
   int result = close(pPager->fd);
