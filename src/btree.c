@@ -27,6 +27,15 @@ static const u32 LEAF_NODE_CELL_SIZE = LEAF_NODE_KEY_SIZE + LEAF_NODE_VALUE_SIZE
 static const u32 LEAF_NODE_SPACE_FOR_CELLS = SQLITE_DEFAULT_PAGE_SIZE - LEAF_NODE_HEADER_SIZE;
 static const u32 LEAF_NODE_MAX_CELLS = LEAF_NODE_SPACE_FOR_CELLS / LEAF_NODE_CELL_SIZE;
 
+static const u32 INTERNAL_NODE_NUM_KEYS_SIZE = sizeof(uint32_t);
+static const u32 INTERNAL_NODE_NUM_KEYS_OFFSET = COMMON_NODE_HEADER_SIZE;
+static const u32 INTERNAL_NODE_RIGHT_CHILD_SIZE = sizeof(uint32_t);
+static const u32 INTERNAL_NODE_RIGHT_CHILD_OFFSET = INTERNAL_NODE_NUM_KEYS_OFFSET +  INTERNAL_NODE_NUM_KEYS_SIZE;
+static const u32 INTERNAL_NODE_HEADER_SIZE = COMMON_NODE_HEADER_SIZE + INTERNAL_NODE_NUM_KEYS_SIZE + INTERNAL_NODE_RIGHT_CHILD_SIZE;
+static const u32 INTERNAL_NODE_KEY_SIZE = sizeof(uint32_t);
+static const u32 INTERNAL_NODE_CHILD_SIZE = sizeof(uint32_t);
+static const u32 INTERNAL_NODE_CELL_SIZE = INTERNAL_NODE_KEY_SIZE + INTERNAL_NODE_CHILD_SIZE;
+
 enum NODE_TYPE {
     INTERNAL_NODE,
     LEAF_NODE
@@ -49,6 +58,16 @@ static void *leafNodeNumCells(void *pNode)
     return pNode + LEAF_NODE_NUM_CELLS_OFFSET;
 }
 
+static void *nodeType(void *pNode)
+{
+    return pNode + NODE_TYPE_OFFSET;
+}
+
+static void *nodeIsRoot(void *pNode)
+{
+    return pNode + IS_ROOT_OFFSET;
+}
+
 static void *leafNodeCell(void *pNode, u32 cell_num)
 {
     return (pNode + LEAF_NODE_HEADER_SIZE + (LEAF_NODE_CELL_SIZE * cell_num));
@@ -68,6 +87,8 @@ static void *leafNodeValue(void *pNode, u32 cell_num)
 
 static void initializeLeafNode(void *pNode)
 {
+    *(uint8_t*)nodeType(pNode) = LEAF_NODE;
+    *(uint8_t*)nodeIsRoot(pNode) = 0;
     put4byte(leafNodeNumCells(pNode), 0);
 }
 
@@ -75,6 +96,7 @@ void sqlite3BtreeInit(sqlite3 *db)
 {
     void *pRoot = sqlite3PagerGet(db->pPager, 0);
     initializeLeafNode(pRoot);
+    *(uint8_t*)nodeIsRoot(pRoot) = 1;
 }
 
 static void leafNodeInsert(void *pNode, u32 cell_num, u32 key, void *value)
