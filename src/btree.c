@@ -53,6 +53,40 @@ static void put4byte(void *p, u32 v)
     memcpy(p, &v, sizeof(u32));
 }
 
+static void *internalNodeNumKeys(void *pNode)
+{
+    return pNode + INTERNAL_NODE_NUM_KEYS_OFFSET;
+}
+
+static void *internalNodeRightChild(void *pNode)
+{
+    return pNode + INTERNAL_NODE_RIGHT_CHILD_OFFSET;
+}
+
+static void *internalNodeCell(void *pNode, u32 cell_num)
+{
+    return pNode + INTERNAL_NODE_HEADER_SIZE + cell_num * INTERNAL_NODE_CELL_SIZE;
+}
+
+static void *internalNodeKey(void *pNode, u32 key_num)
+{
+    return internalNodeCell(pNode, key_num) + INTERNAL_NODE_CHILD_SIZE;
+}
+
+static void *internalNodeChild(void *pNode, u32 child_num)
+{
+    u32 num_keys = get4byte(internalNodeNumKeys(pNode));
+    
+    if (child_num > num_keys) {
+        printf("Tried to access child_num %u > num_keys %u\n", child_num, num_keys);
+        exit(EXIT_FAILURE);
+    } else if (child_num == num_keys) {
+        return internalNodeRightChild(pNode);
+    } else {
+        return internalNodeCell(pNode, child_num);
+    }
+}
+
 static void *leafNodeNumCells(void *pNode)
 {
     return pNode + LEAF_NODE_NUM_CELLS_OFFSET;

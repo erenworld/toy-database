@@ -1,6 +1,6 @@
 # Toy Database
 
-A small SQLite clone in C.
+A small SQLite reimplementation in C.
 
 The database is a single file: a B-tree of 4096-byte pages. File and function names mirror SQLite.
 
@@ -21,10 +21,11 @@ The database is a single file: a B-tree of 4096-byte pages. File and function na
 
 ## Roadmap
 
-- [ ] PRAGMAs: `page_size`, `page_count`, `integrity_check`
 - [ ] Splitting leaf nodes, internal nodes
-- [ ] WASM build: run the database in the browser (Emscripten, or wasi-sdk + wasmtime)
 - [ ] Crash recovery: rollback journal, then WAL
+- [ ] Replication
+- [ ] PRAGMAs: `page_size`, `page_count`, `integrity_check`
+- [ ] WASM build: run the database in the browser (Emscripten, or wasi-sdk + wasmtime)
 - [ ] MVCC: readers never block writers
 - [ ] Cloud: store pages in object storage (MinIO locally, then Cloudflare R2)
 - [ ] Durable Objects: one database per object, on the edge (`wrangler dev` locally)
