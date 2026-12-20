@@ -34,13 +34,8 @@ void *sqlite3PagerGet(Pager *pPager, Pgno pgno)
 
   if (pPager->apPage[pgno] == NULL) {
     void *page = calloc(1, SQLITE_DEFAULT_PAGE_SIZE);
-    u32 num_pages = pPager->szFile / SQLITE_DEFAULT_PAGE_SIZE;
 
-    if (pPager->szFile % SQLITE_DEFAULT_PAGE_SIZE) {
-      num_pages += 1;
-    }
-
-    if (pgno < num_pages) {
+    if (pgno < pPager->dbSize) {
       lseek(pPager->fd, pgno * SQLITE_DEFAULT_PAGE_SIZE, SEEK_SET);
       ssize_t bytes_read = read(pPager->fd, page, SQLITE_DEFAULT_PAGE_SIZE);
       if (bytes_read == -1) {
@@ -50,7 +45,10 @@ void *sqlite3PagerGet(Pager *pPager, Pgno pgno)
     }
 
     pPager->apPage[pgno] = page;
-  }
+    if (pgno >= pPager->dbSize) {
+      pPager->dbSize = pgno + 1;
+    }
+}
 
   return pPager->apPage[pgno];
 }
@@ -69,9 +67,21 @@ Pager *sqlite3PagerOpen(const char *zFilename)
   pPager->fd = fd;
   pPager->szFile = file_length;
 
+  u32 num_pages = pPager->szFile / SQLITE_DEFAULT_PAGE_SIZE;
+  if (pPager->szFile % SQLITE_DEFAULT_PAGE_SIZE) {
+    num_pages += 1;
+  }
+
+  pPager->dbSize = num_pages;
+
   for (u32 i = 0; i < SQLITE_MAX_PAGE_COUNT; i++) {
     pPager->apPage[i] = NULL;
   }
 
   return pPager;
+}
+
+Pgno sqlite3PagerPagecount(Pager *pPager) 
+{
+  return pPager->dbSize;
 }
