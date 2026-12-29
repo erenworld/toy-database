@@ -32,14 +32,21 @@ describe 'database' do
         ])
     end
 
-    it 'prints error message when the leaf is full (14th insert)' do
+    it 'splits a full leaf on the 14th insert' do
         script = (1..14).map do |i|
             "insert #{i} user#{i} person#{i}@example.com"
         end
+        script << ".btree"
         script << ".exit"
         result = run_script(script)
-        expect(result[-3]).to eq('sqlite > Executed.')
-        expect(result[-2]).to eq('sqlite > Error: Table full.')
+        expect(result[14..]).to eq([
+            "sqlite > Tree:",
+            "- internal (size 1)",
+            "  - leaf (size 7): 1 2 3 4 5 6 7",
+            "  - key 7",
+            "  - leaf (size 7): 8 9 10 11 12 13 14",
+            "sqlite > ",
+        ])
     end
 
     it 'allows inserting strings that are the maximum length' do
@@ -134,10 +141,7 @@ describe 'database' do
             "sqlite > Executed.",
             "sqlite > Executed.",
             "sqlite > Tree:",
-            "leaf (size 3)",
-            "  - 0 : 1",
-            "  - 1 : 2",
-            "  - 2 : 3",
+            "- leaf (size 3): 1 2 3",
             "sqlite > ",
         ])
     end
@@ -154,9 +158,7 @@ describe 'database' do
         ])
         expect(result).to match_array([
             "sqlite > Tree:",
-            "leaf (size 2)",
-            "  - 0 : 1",
-            "  - 1 : 2",
+            "- leaf (size 2): 1 2",
             "sqlite > ",
         ])
     end
@@ -168,7 +170,7 @@ describe 'database' do
         ])
         expect(result).to match_array([
             "sqlite > Tree:",
-            "leaf (size 0)",
+            "- leaf (size 0):",
             "sqlite > ",
         ])
     end
