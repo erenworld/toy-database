@@ -153,7 +153,7 @@ static void createNewRoot(BtCursor *pCur, u32 right_child_page_num) {
 }
 
 static void leafNodeSplitAndInsert(BtCursor *pCur, u32 key, void *value) {
-  void *pOld = sqlite3PagerGet(pCur->db->pPager, 0);
+  void *pOld = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
   u32 new_page_num = sqlite3PagerPagecount(pCur->db->pPager);
   void *pNew = sqlite3PagerGet(pCur->db->pPager, new_page_num);
   initializeLeafNode(pNew);
@@ -182,7 +182,7 @@ static void leafNodeSplitAndInsert(BtCursor *pCur, u32 key, void *value) {
 }
 
 static void leafNodeInsert(BtCursor *pCur, u32 key, void *value) {
-  void *pNode = sqlite3PagerGet(pCur->db->pPager, 0);
+  void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
   u32 cell_num = pCur->iRow;
   u32 num_cells = get4byte(leafNodeNumCells(pNode));
 
@@ -203,13 +203,14 @@ static void leafNodeInsert(BtCursor *pCur, u32 key, void *value) {
 }
 
 void sqlite3BtreeCursor(sqlite3 *db, BtCursor *pCur) {
-  pCur->db = db;
-  pCur->iRow = 0;
-  pCur->eof = 1;
+    pCur->db = db;
+    pCur->iRow = 0;
+    pCur->eof = 1;
+    pCur->pgno = 0;
 }
 
 void sqlite3BtreeMoveto(BtCursor *pCur, u32 key, int *pRes) {
-  void *pNode = sqlite3PagerGet(pCur->db->pPager, 0);
+  void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
   u32 num_cells = get4byte(leafNodeNumCells(pNode));
   u32 lwr = 0;
   u32 upr = num_cells;
@@ -233,13 +234,13 @@ void sqlite3BtreeMoveto(BtCursor *pCur, u32 key, int *pRes) {
 }
 
 void sqlite3BtreeFirst(BtCursor *pCur) {
-  void *pNode = sqlite3PagerGet(pCur->db->pPager, 0);
+  void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
   pCur->iRow = 0;
   pCur->eof = (get4byte(leafNodeNumCells(pNode)) == 0);
 }
 
 void sqlite3BtreeNext(BtCursor *pCur) {
-  void *pNode = sqlite3PagerGet(pCur->db->pPager, 0);
+  void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
   pCur->iRow++;
   pCur->eof = (pCur->iRow >= get4byte(leafNodeNumCells(pNode)));
 }
@@ -249,7 +250,7 @@ int sqlite3BtreeEof(BtCursor *pCur) {
 }
 
 void *sqlite3BtreePayloadFetch(BtCursor *pCur) {
-  void *pNode = sqlite3PagerGet(pCur->db->pPager, 0);
+  void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
   return leafNodeValue(pNode, pCur->iRow);
 }
 

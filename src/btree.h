@@ -2,6 +2,7 @@
 #define SQLITE_BTREE_H
 
 #include "sqlite3.h"
+#include "sqliteInt.h"
 
 #include <stdint.h>
 
@@ -12,6 +13,7 @@ struct BtCursor {
   sqlite3 *db;
   u32 iRow;
   int eof;
+  Pgno pgno;
 };
 
 void sqlite3BtreeCursor(sqlite3 *db, BtCursor *pCur);
