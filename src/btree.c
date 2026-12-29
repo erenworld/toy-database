@@ -141,13 +141,64 @@ void sqlite3BtreeInit(sqlite3 *db)
     *(uint8_t*)nodeIsRoot(pRoot) = 1;
 }
 
-static void leafNodeInsert(void *pNode, u32 cell_num, u32 key, void *value)
+static void createNewRoot(BtCursor *pCur, u32 right_child_page_num)
 {
+    void *pRoot = sqlite3PagerGet(pCur->db->pPager, 0);
+    u32 left_child_page_num = sqlite3PagerPagecount(pCur->db->pPager);
+    void *pLeft = sqlite3PagerGet(pCur->db->pPager, left_child_page_num);
+
+    memcpy(pLeft, pRoot, SQLITE_DEFAULT_PAGE_SIZE);
+    *(uint8_t*)nodeIsRoot(pLeft) = 0;
+    initializeInternalNode(pRoot);
+    *(uint8_t*)nodeIsRoot(pRoot) = 1;
+
+    put4byte(internalNodeNumKeys(pRoot), 1);
+    put4byte(internalNodeRightChild(pRoot), right_child_page_num);
+    put4byte(internalNodeChild(pRoot, 0), left_child_page_num);
+
+    u32 left_num_cells = get4byte(leafNodeNumCells(pLeft));
+    u32 left_max_key = get4byte(leafNodeKey(pLeft, left_num_cells - 1));
+    put4byte(internalNodeKey(pRoot, 0), left_max_key);
+}
+
+static void leafNodeSplitAndInsert(BtCursor *pCur, u32 key, void *value)
+{
+    void *pOld = sqlite3PagerGet(pCur->db->pPager, 0);
+    u32 new_page_num = sqlite3PagerPagecount(pCur->db->pPager);
+    void *pNew = sqlite3PagerGet(pCur->db->pPager, new_page_num);
+    initializeLeafNode(pNew);
+
+    for (u32 n = LEAF_NODE_MAX_CELLS + 1; n > 0; n--) {
+        u32 i = n - 1;
+        void *pDest = i >= LEAF_NODE_LEFT_SPLIT_COUNT ? pNew : pOld;
+        u32 idx_within_node = i >= LEAF_NODE_LEFT_SPLIT_COUNT ? i - LEAF_NODE_LEFT_SPLIT_COUNT : i;
+        void *pCell = leafNodeCell(pDest, idx_within_node);
+
+        if (i == pCur->iRow) {
+            put4byte(leafNodeKey(pDest, idx_within_node), key);
+            memcpy(leafNodeValue(pDest, idx_within_node), value, ROW_SIZE);
+        } else if (i > pCur->iRow) {
+            memcpy(pCell, leafNodeCell(pOld, i - 1), LEAF_NODE_CELL_SIZE);
+        } else {
+            memcpy(pCell, leafNodeCell(pOld, i), LEAF_NODE_CELL_SIZE);
+        }
+    }
+
+    put4byte(leafNodeNumCells(pOld), LEAF_NODE_LEFT_SPLIT_COUNT);
+    put4byte(leafNodeNumCells(pNew), LEAF_NODE_RIGHT_SPLIT_COUNT);
+
+    createNewRoot(pCur, new_page_num);
+}
+
+static void leafNodeInsert(BtCursor *pCur, u32 key, void *value)
+{
+    void *pNode = sqlite3PagerGet(pCur->db->pPager, 0);
+    u32 cell_num = pCur->iRow;
     u32 num_cells = get4byte(leafNodeNumCells(pNode));
 
     if (num_cells >= LEAF_NODE_MAX_CELLS) {
-        printf("TODO: implement splitting a leaf node.\n");
-        exit(EXIT_FAILURE);
+        leafNodeSplitAndInsert(pCur, key, value);
+        return;
     }
 
     if (cell_num < num_cells) {
@@ -217,70 +268,16 @@ void *sqlite3BtreePayloadFetch(BtCursor *pCur)
     return leafNodeValue(pNode, pCur->iRow);
 }
 
-static void createNewRoot(BtCursor *pCur, u32 right_child_page_num)
-{
-    void *pRoot = sqlite3PagerGet(pCur->db->pPager, 0);
-    void *pRight = sqlite3PagerGet(pCur->db->pPager, right_child_page_num);
-    u32 left_child_page_num = sqlite3PagerPagecount(pCur->db->pPager);
-    void *pLeft = sqlite3PagerGet(pCur->db->pPager, left_child_page_num);
-
-    memcpy(pLeft, pRoot, SQLITE_DEFAULT_PAGE_SIZE);
-    *(uint8_t*)nodeIsRoot(pLeft) = 0;
-    initializeInternalNode(pRoot);
-    *(uint8_t*)nodeIsRoot(pRoot) = 1;
-
-    put4byte(internalNodeNumKeys(pRoot), 1);
-    put4byte(internalNodeRightChild(pRoot), right_child_page_num);
-    put4byte(internalNodeChild(pRoot, 0), left_child_page_num);
-
-    u32 left_num_cells = get4byte(leafNodeNumCells(pLeft));
-    u32 left_max_key = get4byte(leafNodeKey(pLeft, left_num_cells - 1));
-    put4byte(internalNodeKey(pRoot, 0), left_max_key);
-}
-
-static void leafNodeSplitAndInsert(BtCursor *pCur, u32 key, void *value)
-{
-    void *pOld = sqlite3PagerGet(pCur->db->pPager, 0);
-    u32 new_page_num = sqlite3PagerPagecount(pCur->db->pPager);
-    void *pNew = sqlite3PagerGet(pCur->db->pPager, new_page_num);
-    initializeLeafNode(pNew);
-
-    for (int i = LEAF_NODE_MAX_CELLS; i >= 0; i--) {
-        void *pDest = i >= LEAF_NODE_LEFT_SPLIT_COUNT ? pNew : pOld;
-        u32 idx_within_node = i >= LEAF_NODE_LEFT_SPLIT_COUNT ? i - LEAF_NODE_LEFT_SPLIT_COUNT : i;
-        void *pCell = leafNodeCell(pDest, idx_within_node);
-
-        if (i == pCur->iRow) {
-            put4byte(leafNodeKey(pDest, idx_within_node), key);
-            memcpy(leafNodeValue(pDest, idx_within_node), value, ROW_SIZE);
-        } else if (i > pCur->iRow) {
-            memcpy(pCell, leafNodeCell(pOld, i - 1), LEAF_NODE_CELL_SIZE);
-        } else {
-            memcpy(pCell, leafNodeCell(pOld, i), LEAF_NODE_CELL_SIZE);
-        }
-    }
-
-    put4byte(leafNodeNumCells(pOld), LEAF_NODE_LEFT_SPLIT_COUNT);
-    put4byte(leafNodeNumCells(pNew), LEAF_NODE_RIGHT_SPLIT_COUNT);
-
-    createNewRoot(pCur->db->pPager, new_page_num);
-}
-
 int sqlite3BtreeInsert(BtCursor *pCur, void *pData, u32 nData)
 {
     sqlite3 *db = pCur->db;
     u32 key = get4byte(pData);
-    void *pNode = sqlite3PagerGet(db->pPager, 0);
     int res;
     sqlite3BtreeMoveto(pCur, key, &res);
 
     if (res == 0) { return 2; }
 
-    if (get4byte(leafNodeNumCells(pNode)) >= LEAF_NODE_MAX_CELLS) {
-        return 1;
-    }
-
-    leafNodeInsert(pNode, pCur->iRow, key, pData);
+    leafNodeInsert(pCur, key, pData);
     return 0;
 }
 
@@ -293,14 +290,49 @@ void sqlite3BtreePrintConstants(void) {
     printf("LEAF_NODE_MAX_CELLS: %u\n", LEAF_NODE_MAX_CELLS);
 }
 
+static void indent(u32 level)
+{
+    for (u32 i = 0; i < level; i++) {
+        printf("  ");
+    }
+}
+
+static void printTree(Pager *pager, u32 page_num, u32 indent_level)
+{
+    void *pNode = sqlite3PagerGet(pager, page_num);
+    uint8_t node_type = *(uint8_t*)nodeType(pNode);
+
+    switch (node_type) {
+        case LEAF_NODE: {
+            u32 num_cells = get4byte(leafNodeNumCells(pNode));
+            indent(indent_level);
+            printf("- leaf (size %u):", num_cells);
+            for (u32 i = 0; i < num_cells; i++) {
+                printf(" %u", get4byte(leafNodeKey(pNode, i)));
+            }
+            printf("\n");
+            break;
+        }
+        case INTERNAL_NODE: {
+            u32 num_keys = get4byte(internalNodeNumKeys(pNode));
+            indent(indent_level);
+            printf("- internal (size %u)\n", num_keys);
+            for (u32 i = 0; i < num_keys; i++) {
+                printTree(pager, get4byte(internalNodeChild(pNode, i)), indent_level + 1);
+                indent(indent_level + 1);
+                printf("- key %u\n", get4byte(internalNodeKey(pNode, i)));
+            }
+            printTree(pager, get4byte(internalNodeRightChild(pNode)), indent_level + 1);
+            break;
+        }
+    }
+}
+
 void sqlite3BtreePrintTree(sqlite3 *db)
 {
     void *pNode = sqlite3PagerGet(db->pPager, 0);
     u32 num_cells = get4byte(leafNodeNumCells(pNode));
 
     printf("Tree:\n");
-    printf("leaf (size %u)\n", num_cells);
-    for (u32 i = 0; i < num_cells; i++) {
-        printf("  - %u : %u\n", i, get4byte(leafNodeKey(pNode, i)));
-    }
+    printTree(db->pPager, 0, 0);
 }
