@@ -27,9 +27,9 @@ typedef enum { STATEMENT_INSERT, STATEMENT_SELECT } StatementType;
 #define COLUMN_USERNAME_SIZE 32
 
 typedef struct {
-  u32 id;                                  
-  char username[COLUMN_USERNAME_SIZE + 1]; 
-  char email[COLUMN_EMAIL_SIZE + 1];       
+  u32 id;
+  char username[COLUMN_USERNAME_SIZE + 1];
+  char email[COLUMN_EMAIL_SIZE + 1];
 } Row;
 
 #define size_of_attribute(Struct, Attribute) sizeof(((Struct *)0)->Attribute)
@@ -46,20 +46,19 @@ static const u32 ROWS_PER_PAGE = SQLITE_DEFAULT_PAGE_SIZE / ROW_SIZE;
 static const u32 TABLE_MAX_ROWS = ROWS_PER_PAGE * SQLITE_MAX_PAGE_COUNT;
 
 struct sqlite3 {
-  Pager *pPager;  
-  u32 nRow;       
+  Pager *pPager;
+  u32 nRow;
 };
 
 typedef struct Vdbe Vdbe;
 struct Vdbe {
-  StatementType type;  
-  Row row_to_insert;   
+  StatementType type;
+  Row row_to_insert;
 };
 
 #include "btree.h"
 #include "vdbe.h"
 
-
 PrepareResult sqlite3_prepare(char *zSql, Vdbe *p);
 
-#endif 
+#endif

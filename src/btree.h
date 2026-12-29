@@ -9,9 +9,9 @@ typedef uint32_t u32;
 
 typedef struct BtCursor BtCursor;
 struct BtCursor {
-    sqlite3 *db;  
-    u32 iRow;     
-    int eof;      
+  sqlite3 *db;
+  u32 iRow;
+  int eof;
 };
 
 void sqlite3BtreeCursor(sqlite3 *db, BtCursor *pCur);

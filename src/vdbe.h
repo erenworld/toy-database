@@ -9,4 +9,4 @@ void sqlite3VdbeSerialPut(Row *pSrc, void *pDest);
 
 void sqlite3VdbeSerialGet(void *pSrc, Row *pDest);
 
-#endif 
+#endif

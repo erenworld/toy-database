@@ -1,0 +1,15 @@
+# Close to the SQLite style: 2 spaces, "if( x )", 80 columns.
+BasedOnStyle: LLVM
+IndentWidth: 2
+ContinuationIndentWidth: 4
+ColumnLimit: 80
+UseTab: Never
+BreakBeforeBraces: Attach
+IndentCaseLabels: true
+PointerAlignment: Right
+SpaceBeforeParens: Never
+SpacesInParens: Custom
+SpacesInParensOptions:
+  InConditionalStatements: true
+AllowShortFunctionsOnASingleLine: None
+SortIncludes: Never
