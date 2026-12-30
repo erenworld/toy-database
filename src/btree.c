@@ -165,10 +165,10 @@ static void leafNodeSplitAndInsert(BtCursor *pCur, u32 key, void *value) {
         i >= LEAF_NODE_LEFT_SPLIT_COUNT ? i - LEAF_NODE_LEFT_SPLIT_COUNT : i;
     void *pCell = leafNodeCell(pDest, idx_within_node);
 
-    if( i == pCur->iRow ) {
+    if( i == pCur->ix ) {
       put4byte(leafNodeKey(pDest, idx_within_node), key);
       memcpy(leafNodeValue(pDest, idx_within_node), value, ROW_SIZE);
-    } else if( i > pCur->iRow ) {
+    } else if( i > pCur->ix ) {
       memcpy(pCell, leafNodeCell(pOld, i - 1), LEAF_NODE_CELL_SIZE);
     } else {
       memcpy(pCell, leafNodeCell(pOld, i), LEAF_NODE_CELL_SIZE);
@@ -183,7 +183,7 @@ static void leafNodeSplitAndInsert(BtCursor *pCur, u32 key, void *value) {
 
 static void leafNodeInsert(BtCursor *pCur, u32 key, void *value) {
   void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
-  u32 cell_num = pCur->iRow;
+  u32 cell_num = pCur->ix;
   u32 num_cells = get4byte(leafNodeNumCells(pNode));
 
   if( num_cells >= LEAF_NODE_MAX_CELLS ) {
@@ -203,10 +203,10 @@ static void leafNodeInsert(BtCursor *pCur, u32 key, void *value) {
 }
 
 void sqlite3BtreeCursor(sqlite3 *db, BtCursor *pCur) {
-    pCur->db = db;
-    pCur->iRow = 0;
-    pCur->eof = 1;
-    pCur->pgno = 0;
+  pCur->db = db;
+  pCur->ix = 0;
+  pCur->eof = 1;
+  pCur->pgno = 0;
 }
 
 void sqlite3BtreeMoveto(BtCursor *pCur, u32 key, int *pRes) {
@@ -220,7 +220,7 @@ void sqlite3BtreeMoveto(BtCursor *pCur, u32 key, int *pRes) {
     u32 mid_key = get4byte(leafNodeKey(pNode, mid_cell));
 
     if( key == mid_key ) {
-      pCur->iRow = mid_cell;
+      pCur->ix = mid_cell;
       *pRes = 0;
       return;
     } else if( key < mid_key ) {
@@ -230,19 +230,19 @@ void sqlite3BtreeMoveto(BtCursor *pCur, u32 key, int *pRes) {
     }
   }
   *pRes = 1;
-  pCur->iRow = upr;
+  pCur->ix = upr;
 }
 
 void sqlite3BtreeFirst(BtCursor *pCur) {
   void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
-  pCur->iRow = 0;
+  pCur->ix = 0;
   pCur->eof = (get4byte(leafNodeNumCells(pNode)) == 0);
 }
 
 void sqlite3BtreeNext(BtCursor *pCur) {
   void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
-  pCur->iRow++;
-  pCur->eof = (pCur->iRow >= get4byte(leafNodeNumCells(pNode)));
+  pCur->ix++;
+  pCur->eof = (pCur->ix >= get4byte(leafNodeNumCells(pNode)));
 }
 
 int sqlite3BtreeEof(BtCursor *pCur) {
@@ -251,7 +251,7 @@ int sqlite3BtreeEof(BtCursor *pCur) {
 
 void *sqlite3BtreePayloadFetch(BtCursor *pCur) {
   void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
-  return leafNodeValue(pNode, pCur->iRow);
+  return leafNodeValue(pNode, pCur->ix);
 }
 
 int sqlite3BtreeInsert(BtCursor *pCur, void *pData, u32 nData) {

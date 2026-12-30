@@ -11,7 +11,7 @@ typedef uint32_t u32;
 typedef struct BtCursor BtCursor;
 struct BtCursor {
   sqlite3 *db;
-  u32 iRow;
+  u32 ix;
   int eof;
   Pgno pgno;
 };
