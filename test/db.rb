@@ -49,6 +49,49 @@ describe 'database' do
         ])
     end
 
+    it 'inserts into the right leaf after a split' do
+        script = (1..15).map do |i|
+            "insert #{i} user#{i} person#{i}@example.com"
+        end
+        script << ".btree"
+        script << ".exit"
+        result = run_script(script)
+        expect(result[15..]).to eq([
+            "sqlite > Tree:",
+            "- internal (size 1)",
+            "  - leaf (size 7): 1 2 3 4 5 6 7",
+            "  - key 7",
+            "  - leaf (size 8): 8 9 10 11 12 13 14 15",
+            "sqlite > ",
+        ])
+    end
+
+    it 'rejects a duplicate id after a split' do
+        script = (1..14).map do |i|
+            "insert #{i} user#{i} person#{i}@example.com"
+        end
+        script << "insert 10 user10 person10@example.com"
+        script << ".exit"
+        result = run_script(script)
+        expect(result[14..]).to eq([
+            "sqlite > Error: Duplicate key.",
+            "sqlite > ",
+        ])
+    end
+
+    it 'rejects a duplicate of the separator key' do
+        script = (1..14).map do |i|
+            "insert #{i} user#{i} person#{i}@example.com"
+        end
+        script << "insert 7 user7 person7@example.com"
+        script << ".exit"
+        result = run_script(script)
+        expect(result[14..]).to eq([
+            "sqlite > Error: Duplicate key.",
+            "sqlite > ",
+        ])
+    end
+
     it 'allows inserting strings that are the maximum length' do
         long_username = "a"*32
         long_email = "a"*255
