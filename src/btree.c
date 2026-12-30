@@ -220,6 +220,18 @@ static void moveToChild(BtCursor *pCur, Pgno newPgno) {
   pCur->ix = 0;
 }
 
+static void moveToLeftmost(BtCursor *pCur)
+{
+  void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
+
+  while (*(uint8_t *)nodeType(pNode) == INTERNAL_NODE) {
+    u32 child = get4byte(internalNodeChild(pNode, pCur->ix));
+    moveToChild(pCur, child);
+    pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
+  }
+}
+
+
 void sqlite3BtreeMoveto(BtCursor *pCur, u32 intKey, int *pRes) {
   assert(pCur != NULL);
   assert(pRes != NULL);
@@ -267,6 +279,8 @@ void sqlite3BtreeMoveto(BtCursor *pCur, u32 intKey, int *pRes) {
 }
 
 void sqlite3BtreeFirst(BtCursor *pCur) {
+  moveToRoot(pCur);
+  moveToLeftmost(pCur);
   void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
   pCur->ix = 0;
   pCur->eof = (get4byte(leafNodeNumCells(pNode)) == 0);
