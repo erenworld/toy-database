@@ -242,11 +242,11 @@ void sqlite3BtreeMoveto(BtCursor *pCur, u32 intKey, int *pRes) {
               ? get4byte(leafNodeKey(pNode, idx)) 
               : get4byte(internalNodeKey(pNode, idx));
 
-      if( intKey == nCellKey ) {
+      if( leaf && intKey == nCellKey ) {
         pCur->ix = idx;
         *pRes = 0;
         return;
-      } else if( intKey < nCellKey ) {
+      } else if( intKey <= nCellKey ) {
         upr = idx - 1;
       } else {
         lwr = idx + 1;
