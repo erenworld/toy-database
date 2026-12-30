@@ -213,11 +213,15 @@ void sqlite3BtreeCursor(sqlite3 *db, BtCursor *pCur) {
 static void moveToRoot(BtCursor *pCur) {
   pCur->pgno = 0;
   pCur->ix = 0;
+  pCur->iPage = 0;
 }
 
 static void moveToChild(BtCursor *pCur, Pgno newPgno) {
+  pCur->aPgno[pCur->iPage] = pCur->pgno;
+  pCur->aiIdx[pCur->iPage] = pCur->ix;
   pCur->pgno = newPgno;
   pCur->ix = 0;
+  pCur->iPage++;
 }
 
 static void moveToLeftmost(BtCursor *pCur)
@@ -230,7 +234,6 @@ static void moveToLeftmost(BtCursor *pCur)
     pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
   }
 }
-
 
 void sqlite3BtreeMoveto(BtCursor *pCur, u32 intKey, int *pRes) {
   assert(pCur != NULL);
