@@ -3,7 +3,7 @@ CFLAGS = -std=c11 -Wall -Wextra -Wshadow -g -fsanitize=address,undefined
 TARGET = db
 DB ?= test.db
 
-.PHONY: build run test clean anatomy anatomy-open visual
+.PHONY: build run test clean fmt anatomy anatomy-open visual
 
 build: $(TARGET)
 
@@ -28,6 +28,9 @@ anatomy:
 
 anatomy-open: anatomy
 	open docs/anatomy/db-anatomy.html
+
+fmt:
+	clang-format -i src/*.c src/*.h
 
 clean:
 	rm -f $(TARGET) a.out
