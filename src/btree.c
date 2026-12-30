@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <assert.h>
 
 static const u32 NODE_TYPE_SIZE = sizeof(uint8_t);
 static const u32 NODE_TYPE_OFFSET = 0;
@@ -194,7 +195,7 @@ static void leafNodeInsert(BtCursor *pCur, u32 key, void *value) {
   if( cell_num < num_cells ) {
     for( u32 i = num_cells; i > cell_num; i-- ) {
       memcpy(leafNodeCell(pNode, i), leafNodeCell(pNode, i - 1),
-             LEAF_NODE_CELL_SIZE);
+              LEAF_NODE_CELL_SIZE);
     }
   }
   put4byte(leafNodeKey(pNode, cell_num), key);
@@ -209,24 +210,41 @@ void sqlite3BtreeCursor(sqlite3 *db, BtCursor *pCur) {
   pCur->pgno = 0;
 }
 
-void sqlite3BtreeMoveto(BtCursor *pCur, u32 key, int *pRes) {
+static void moveToRoot(BtCursor *pCur)
+{
+  pCur->pgno = 0;
+  pCur->ix = 0;
+}
+
+static void moveToChild(BtCursor *pCur, Pgno newPgno)
+{
+  pCur->pgno = newPgno;
+  pCur->ix = 0;
+}
+
+void sqlite3BtreeMoveto(BtCursor *pCur, u32 intKey, int *pRes) {
+  assert(pCur != NULL);
+  assert(pRes != NULL);
+
   void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
-  u32 num_cells = get4byte(leafNodeNumCells(pNode));
+  assert(*(uint8_t*)nodeType(pNode) == LEAF_NODE);
+
+  u32 nCell = get4byte(leafNodeNumCells(pNode));
   u32 lwr = 0;
-  u32 upr = num_cells;
+  u32 upr = nCell;
 
   while( lwr != upr ) {
-    u32 mid_cell = (upr + lwr) >> 1;
-    u32 mid_key = get4byte(leafNodeKey(pNode, mid_cell));
+    u32 idx = (upr + lwr) >> 1;
+    u32 nCellKey = get4byte(leafNodeKey(pNode, idx));
 
-    if( key == mid_key ) {
-      pCur->ix = mid_cell;
+    if( intKey == nCellKey ) {
+      pCur->ix = idx;
       *pRes = 0;
       return;
-    } else if( key < mid_key ) {
-      upr = mid_cell;
+    } else if( intKey < nCellKey ) {
+      upr = idx;
     } else {
-      lwr = mid_cell + 1;
+      lwr = idx + 1;
     }
   }
   *pRes = 1;
@@ -289,10 +307,10 @@ static void printTree(Pager *pager, u32 page_num, u32 indent_level) {
 
   switch( node_type ) {
     case LEAF_NODE: {
-      u32 num_cells = get4byte(leafNodeNumCells(pNode));
+      u32 nCell = get4byte(leafNodeNumCells(pNode));
       indent(indent_level);
-      printf("- leaf (size %u):", num_cells);
-      for( u32 i = 0; i < num_cells; i++ ) {
+      printf("- leaf (size %u):", nCell);
+      for( u32 i = 0; i < nCell; i++ ) {
         printf(" %u", get4byte(leafNodeKey(pNode, i)));
       }
       printf("\n");
@@ -317,7 +335,7 @@ static void printTree(Pager *pager, u32 page_num, u32 indent_level) {
 
 void sqlite3BtreePrintTree(sqlite3 *db) {
   void *pNode = sqlite3PagerGet(db->pPager, 0);
-  u32 num_cells = get4byte(leafNodeNumCells(pNode));
+  u32 nCell = get4byte(leafNodeNumCells(pNode));
 
   printf("Tree:\n");
   printTree(db->pPager, 0, 0);
