@@ -34,6 +34,6 @@ void sqlite3BtreePrintConstants(void);
 
 void sqlite3BtreePrintTree(sqlite3 *db);
 
-void sqlite3BtreeMoveto(BtCursor *pCur, u32 key, int *pRes);
+void sqlite3BtreeMoveto(BtCursor *pCur, u32 intKey, int *pRes);
 
 #endif

@@ -195,7 +195,7 @@ static void leafNodeInsert(BtCursor *pCur, u32 key, void *value) {
   if( cell_num < num_cells ) {
     for( u32 i = num_cells; i > cell_num; i-- ) {
       memcpy(leafNodeCell(pNode, i), leafNodeCell(pNode, i - 1),
-              LEAF_NODE_CELL_SIZE);
+             LEAF_NODE_CELL_SIZE);
     }
   }
   put4byte(leafNodeKey(pNode, cell_num), key);
@@ -210,14 +210,12 @@ void sqlite3BtreeCursor(sqlite3 *db, BtCursor *pCur) {
   pCur->pgno = 0;
 }
 
-static void moveToRoot(BtCursor *pCur)
-{
+static void moveToRoot(BtCursor *pCur) {
   pCur->pgno = 0;
   pCur->ix = 0;
 }
 
-static void moveToChild(BtCursor *pCur, Pgno newPgno)
-{
+static void moveToChild(BtCursor *pCur, Pgno newPgno) {
   pCur->pgno = newPgno;
   pCur->ix = 0;
 }
@@ -226,29 +224,46 @@ void sqlite3BtreeMoveto(BtCursor *pCur, u32 intKey, int *pRes) {
   assert(pCur != NULL);
   assert(pRes != NULL);
 
-  void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
-  assert(*(uint8_t*)nodeType(pNode) == LEAF_NODE);
+  moveToRoot(pCur);
 
-  u32 nCell = get4byte(leafNodeNumCells(pNode));
-  u32 lwr = 0;
-  u32 upr = nCell;
+  for( ;; ) {
+    void *pNode = sqlite3PagerGet(pCur->db->pPager, pCur->pgno);
+    int leaf = *(uint8_t *)nodeType(pNode) == LEAF_NODE;
 
-  while( lwr != upr ) {
-    u32 idx = (upr + lwr) >> 1;
-    u32 nCellKey = get4byte(leafNodeKey(pNode, idx));
+    assert(*(uint8_t *)nodeType(pNode) == LEAF_NODE || *(uint8_t *)nodeType(pNode) == INTERNAL_NODE);
 
-    if( intKey == nCellKey ) {
-      pCur->ix = idx;
-      *pRes = 0;
-      return;
-    } else if( intKey < nCellKey ) {
-      upr = idx;
-    } else {
-      lwr = idx + 1;
+    u32 nCell = get4byte(leafNodeNumCells(pNode));
+    int lwr = 0;
+    int upr = nCell - 1;
+
+    while( lwr <= upr ) {
+      int idx = (upr + lwr) >> 1;
+      u32 nCellKey = leaf == 1
+              ? get4byte(leafNodeKey(pNode, idx)) 
+              : get4byte(internalNodeKey(pNode, idx));
+
+      if( intKey == nCellKey ) {
+        pCur->ix = idx;
+        *pRes = 0;
+        return;
+      } else if( intKey < nCellKey ) {
+        upr = idx - 1;
+      } else {
+        lwr = idx + 1;
+      }
     }
+
+    assert(lwr == upr + 1);
+
+    if( leaf ) {
+      *pRes = 1;
+      pCur->ix = lwr;
+      return;
+    }
+
+    u32 child = get4byte(internalNodeChild(pNode, lwr));
+    moveToChild(pCur, child);
   }
-  *pRes = 1;
-  pCur->ix = upr;
 }
 
 void sqlite3BtreeFirst(BtCursor *pCur) {
